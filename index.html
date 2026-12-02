@@ -64,6 +64,10 @@
                 <input type="text" id="workerName" class="form-control form-control-lg" placeholder="Ex: Thomas" autocomplete="name">
             </div>
             <div class="col-12">
+                <label class="form-label" for="workerEmail">Email de l'ouvrier <span class="fw-normal">(facultatif : reçoit une copie de sa fiche)</span></label>
+                <input type="email" id="workerEmail" class="form-control" placeholder="Ex: thomas@gmail.com" autocomplete="email" inputmode="email">
+            </div>
+            <div class="col-12">
                 <label class="form-label" for="weekStart">Lundi de la semaine</label>
                 <input type="date" id="weekStart" class="form-control">
                 <div class="small text-muted mt-1" id="weekLabel"></div>
@@ -283,9 +287,10 @@
 
     // ---------- Sauvegarde automatique ----------
     let sigData = null; // signature en mémoire (dataURL)
+    let sigTime = null; // date/heure exacte de la signature (ISO)
 
     function saveData() {
-        const data = { workerName: $('workerName').value, weekStart: $('weekStart').value, signature: sigData };
+        const data = { workerName: $('workerName').value, workerEmail: $('workerEmail').value, weekStart: $('weekStart').value, signature: sigData, signatureTime: sigTime };
         days.forEach((_, i) => {
             const d = getDay(i);
             Object.assign(data, {
@@ -328,6 +333,7 @@
         let data = {};
         try { data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { data = {}; }
         if (data.workerName) $('workerName').value = data.workerName;
+        if (data.workerEmail) $('workerEmail').value = data.workerEmail;
         $('weekStart').value = data.weekStart || toISO(mondayOf(new Date()));
         days.forEach((_, i) => {
             if (data[`absent_${i}`]) {
@@ -342,14 +348,17 @@
             if (data[`zone_${i}`]) setDayZone(i, { zone: data[`zone_${i}`], addr: data[`addr_${i}`], lat: data[`lat_${i}`], lng: data[`lng_${i}`] });
             if (data[`driver_${i}`]) setDriver(i, data[`driver_${i}`]);
         });
-        if (data.signature) { sigData = data.signature; hasSigned = true; setSigStatus('ok'); }
+        if (data.signature) { sigData = data.signature; sigTime = data.signatureTime || null; hasSigned = true; setSigStatus('ok'); }
     }
 
     // Un seul écouteur pour tous les champs (plus besoin de oninput partout)
     document.addEventListener('input', (e) => {
         const t = e.target;
         if (t.classList.contains('absent-switch')) toggleAbsence(Number(t.dataset.index));
-        if (t.id === 'workerName' || t.closest('#daysContainer')) persist();
+        if (t.id === 'workerName' || t.id === 'workerEmail' || t.closest('#daysContainer')) {
+            if (t.id !== 'workerEmail') invalidateSignature();
+            persist();
+        }
     });
     $('weekStart').addEventListener('change', () => {
         const v = $('weekStart').value;
@@ -357,6 +366,7 @@
             const mon = mondayOf(parseLocalDate(v));
             $('weekStart').value = toISO(mon); // on recale automatiquement sur le lundi
         }
+        invalidateSignature();
         persist();
     });
 
@@ -366,8 +376,7 @@
         }
     }
     function resetWeek() {
-        const name = $('workerName').value;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ workerName: name }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ workerName: $('workerName').value, workerEmail: $('workerEmail').value }));
         location.reload();
     }
 
@@ -379,6 +388,7 @@
     function setSigStatus(state) {
         const s = $('sig-status');
         if (state === 'ok') { s.textContent = 'Signé ✅'; s.className = 'small text-success fw-bold align-self-center'; }
+        else if (state === 'modified') { s.textContent = '⚠️ Fiche modifiée : signez à nouveau'; s.className = 'small text-danger fw-bold align-self-center'; }
         else if (state === 'progress') { s.textContent = 'Signature en cours...'; s.className = 'small text-muted align-self-center'; }
         else { s.textContent = 'En attente...'; s.className = 'small text-muted align-self-center'; }
     }
@@ -402,6 +412,7 @@
     function stopDraw() {
         if (!isDrawing) return;
         isDrawing = false; hasSigned = true; sigData = canvas.toDataURL('image/png');
+        sigTime = new Date().toISOString();
         setSigStatus('ok'); persist();
     }
     canvas.addEventListener('pointerup', stopDraw);
@@ -410,7 +421,14 @@
 
     function clearSignature() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        hasSigned = false; sigData = null; setSigStatus('wait'); persist();
+        hasSigned = false; sigData = null; sigTime = null; setSigStatus('wait'); persist();
+    }
+    // Toute modification de la fiche après signature annule la signature :
+    // la signature porte toujours sur la version finale envoyée.
+    function invalidateSignature() {
+        if (!hasSigned) return;
+        clearSignature();
+        setSigStatus('modified');
     }
     // Version compacte (JPEG fond blanc) : EmailJS limite la taille totale des variables à ~50 Ko
     function signatureCompact(width = 360) {
@@ -645,6 +663,8 @@
         const add = (i, name, msg) => errs.push({ i, name, msg: (i === null ? '' : days[i] + ' : ') + msg, short: msg });
         if (!$('workerName').value.trim()) add(null, 'workerName', "Nom de l'ouvrier manquant");
         if (!$('weekStart').value) add(null, 'weekStart', 'Date de la semaine manquante');
+        const mail = $('workerEmail').value.trim();
+        if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) add(null, 'workerEmail', "Email de l'ouvrier invalide");
         days.forEach((_, i) => {
             const d = getDay(i);
             if (d.absent) { if (!d.reason) add(i, 'reason', "motif d'absence manquant"); return; }
@@ -742,12 +762,75 @@
         return { normal: Math.min(wk.total, base), hs25, hs50: hs - hs25, absences };
     }
 
-    function buildEmail(worker, wk, signDate, sigDataUrl) {
+    // ---------- Certificat de validation ----------
+    const CERTIF_TEXTE = "Je certifie l'exactitude des horaires, chantiers, repas et déplacements déclarés sur cette fiche.";
+
+    function ficheRef(worker) {
+        const { week, year } = isoWeek(parseLocalDate($('weekStart').value));
+        const nom = worker.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '');
+        return `S${String(week).padStart(2, '0')}-${year}-${nom}`;
+    }
+
+    // Contenu exact qui est « scellé » par l'empreinte : identité, semaine, chaque jour,
+    // texte certifié, image de la signature et heure de signature.
+    function canonicalFiche(worker, wk) {
+        return JSON.stringify({
+            version: 1,
+            salarie: worker,
+            semaine: $('weekStart').value,
+            jours: wk.list.map(d => d.absent
+                ? { jour: d.name, absent: d.reason }
+                : { jour: d.name, chantier: d.chantier, adresse: d.addr, zone: d.zone, debut: d.start, fin: d.end,
+                    pause_debut: d.ls, pause_fin: d.le, repas: d.meal, conducteur: d.driver }),
+            certification: CERTIF_TEXTE,
+            signature: sigData,
+            signe_le: sigTime
+        });
+    }
+
+    async function sha256Hex(text) {
+        if (!window.crypto || !crypto.subtle) return null; // nécessite https (OK sur GitHub Pages)
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function deviceInfo() {
+        const ua = navigator.userAgent;
+        let m, os = 'Appareil inconnu', br = '';
+        if ((m = ua.match(/Android [\d.]+/))) os = m[0];
+        else if ((m = ua.match(/(iPhone|iPad).*? OS ([\d_]+)/))) os = `${m[1]} iOS ${m[2].replace(/_/g, '.')}`;
+        else if (/Windows/.test(ua)) os = 'Windows';
+        else if (/Mac OS X/.test(ua)) os = 'macOS';
+        else if (/Linux/.test(ua)) os = 'Linux';
+        for (const [k, n] of [['Edg', 'Edge'], ['SamsungBrowser', 'Samsung Internet'], ['OPR', 'Opera'], ['Firefox', 'Firefox'], ['CriOS', 'Chrome'], ['Chrome', 'Chrome'], ['Version', 'Safari']]) {
+            if ((m = ua.match(new RegExp(k + '/(\\d+)')))) { br = `${n} ${m[1]}`; break; }
+        }
+        return br ? `${os} · ${br}` : os;
+    }
+
+    function fmtDateTime(d) {
+        return `${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR')}`;
+    }
+
+    async function buildCertificate(worker, wk) {
+        const hash = await sha256Hex(canonicalFiche(worker, wk));
+        return {
+            ref: ficheRef(worker),
+            hash,
+            hashShort: hash ? hash.slice(0, 16).toUpperCase().match(/.{4}/g).join('-') : 'indisponible',
+            signedAt: sigTime ? new Date(sigTime) : null,
+            device: deviceInfo(),
+            text: CERTIF_TEXTE,
+            copyTo: $('workerEmail').value.trim()
+        };
+    }
+
+    function buildEmail(worker, wk, signDate, cert, sigImg) {
         const C = COULEUR_EMAIL;
         const mon = parseLocalDate($('weekStart').value);
         const fri = new Date(mon); fri.setDate(fri.getDate() + 4);
         const { week, year } = isoWeek(mon);
-        const ref = `S${String(week).padStart(2, '0')}-${year}-${worker.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Z0-9]+/g, '')}`;
+        const ref = cert.ref;
         const subject = `Relevé d'heures – ${worker} – Semaine ${week} (${fmtShort(mon)} au ${fmtShort(fri)})`;
         const p = payroll(wk);
         const font = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
@@ -863,15 +946,28 @@
     </table>
   </td></tr>
 
-  <!-- Certification -->
+  <!-- Certificat de validation -->
   <tr><td style="padding:16px 24px 20px;">
+    <div style="${font}font-size:14px;font-weight:700;color:${C};margin-bottom:6px;">Certificat de validation</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;"><tr>
-      <td style="padding:14px 16px;${font}">
-        <div style="font-size:13px;color:#111827;">✔ <b>${esc(worker)}</b> certifie l'exactitude des horaires ci-dessus.</div>
-        <div style="${muted}margin-top:2px;">Signé électroniquement le ${signDate.toLocaleDateString('fr-FR')} à ${signDate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
+      <td style="padding:14px 16px;${font}vertical-align:top;">
+        <div style="font-size:13px;color:#111827;">✔ <b>${esc(worker)}</b> a certifié :</div>
+        <div style="font-size:13px;color:#374151;font-style:italic;margin:4px 0 10px;">« ${esc(cert.text)} »</div>
+        <table role="presentation" cellpadding="0" cellspacing="0" style="${font}font-size:12px;color:#374151;">
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;">Signé le</td><td>${cert.signedAt ? fmtDateTime(cert.signedAt) : '—'}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;">Envoyé le</td><td>${fmtDateTime(signDate)}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;">Appareil</td><td>${esc(cert.device)}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;">Copie salarié</td><td>${cert.copyTo ? 'envoyée à ' + esc(cert.copyTo) : 'non demandée'}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;">Référence</td><td style="font-family:Consolas,monospace;">${esc(cert.ref)}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;vertical-align:top;">Empreinte</td><td style="font-family:Consolas,monospace;"><b>${esc(cert.hashShort)}</b></td></tr>
+        </table>
       </td>
-      <td align="right" style="padding:8px 16px;">${sigDataUrl ? `<img src="${sigDataUrl}" alt="Signature" height="60" style="height:60px;width:auto;display:block;border:0;">` : ''}</td>
-    </tr></table>
+      <td align="right" style="padding:14px 16px;vertical-align:top;">${sigImg ? `<img src="${sigImg}" alt="Signature de ${esc(worker)}" height="70" style="height:70px;width:auto;display:block;border:1px solid #e5e7eb;border-radius:4px;background:#fff;">` : ''}</td>
+    </tr>
+    <tr><td colspan="2" style="padding:0 16px 12px;${font}font-size:11px;color:#9ca3af;word-break:break-all;">
+      SHA-256 : ${esc(cert.hash || 'indisponible')}<br>
+      L'empreinte est calculée sur le contenu complet de la fiche et la signature. Toute modification, même d'une minute, la change. Le PDF de la fiche porte la même empreinte.
+    </td></tr></table>
   </td></tr>
 
   <!-- Pied -->
@@ -897,18 +993,19 @@
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Envoi...'; btn.disabled = true;
 
         const signDate = new Date();
-        const sig = signatureCompact();
-        const mail = buildEmail(worker, wk, signDate, sig);
-
-        // Modèle EmailJS conseillé : Objet = {{email_subject}}  /  Contenu = {{{message_html}}}
-        emailjs.send(SERVICE_ID, TEMPLATE_ID, {
-            email_subject: mail.subject,
-            reference: mail.ref,
-            worker_name: worker,
-            week_date: $('weekLabel').textContent || $('weekStart').value,
-            message_html: mail.html,
-            signature_img: sig,
-            sign_date: signDate.toLocaleString('fr-FR')
+        buildCertificate(worker, wk).then(cert => {
+            const mail = buildEmail(worker, wk, signDate, cert, signatureCompact());
+            // Modèle EmailJS : Objet = {{email_subject}} / Contenu = {{{message_html}}} / Cc = {{worker_email}}
+            return emailjs.send(SERVICE_ID, TEMPLATE_ID, {
+                email_subject: mail.subject,
+                reference: cert.ref,
+                empreinte: cert.hash || '',
+                worker_name: worker,
+                worker_email: cert.copyTo,
+                week_date: $('weekLabel').textContent || $('weekStart').value,
+                message_html: mail.html,
+                sign_date: signDate.toLocaleString('fr-FR')
+            });
         })
         .then(() => {
             btn.innerHTML = '<i class="fas fa-check"></i> Envoyé';
@@ -924,10 +1021,11 @@
     }
 
     // ---------- PDF ----------
-    function downloadPDF() {
+    async function downloadPDF() {
         const ok = checkBeforePDF();
         if (!ok) return;
         const { worker, wk } = ok;
+        const cert = hasSigned ? await buildCertificate(worker, wk) : null;
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF({ orientation: 'landscape' });
         const pageH = doc.internal.pageSize.getHeight();
@@ -953,12 +1051,26 @@
         });
 
         let y = doc.lastAutoTable.finalY + 8;
-        if (y + 45 > pageH) { doc.addPage(); y = 20; }
+        if (y + 70 > pageH) { doc.addPage(); y = 20; }
         doc.setFontSize(10);
         doc.text(`Repas : ${wk.meals.Panier} panier(s), ${wk.meals.Resto} resto(s)   |   Déplacements : ${zoneSummary(wk.zones)}   |   Conducteur : ${wk.driverDays} jour(s)`, 14, y);
-        if (hasSigned) {
-            doc.text(`Signé le ${new Date().toLocaleString('fr-FR')} :`, 14, y + 8);
-            doc.addImage(signatureCompact(600), 'JPEG', 14, y + 10, 60, 60 * canvas.height / canvas.width);
+        if (cert) {
+            y += 8;
+            doc.setDrawColor(200); doc.setFillColor(249, 250, 251);
+            doc.roundedRect(14, y, 269, 52, 2, 2, 'FD');
+            doc.setFontSize(11); doc.setFont(undefined, 'bold'); doc.text('Certificat de validation', 18, y + 7);
+            doc.setFont(undefined, 'normal'); doc.setFontSize(9);
+            doc.text(`${worker} a certifié : « ${cert.text} »`, 18, y + 14);
+            const lines = [
+                ['Signé le', cert.signedAt ? fmtDateTime(cert.signedAt) : '—'],
+                ['Appareil', cert.device],
+                ['Référence', cert.ref],
+                ['Empreinte', cert.hashShort],
+                ['SHA-256', cert.hash || 'indisponible']
+            ];
+            lines.forEach(([k, v], n) => { doc.setTextColor(110); doc.text(k, 18, y + 21 + n * 5.5); doc.setTextColor(0); doc.text(v, 42, y + 21 + n * 5.5); });
+            const sw = 60, sh = sw * canvas.height / canvas.width;
+            doc.addImage(signatureCompact(600), 'JPEG', 283 - sw - 6, y + 4, sw, Math.min(sh, 44));
         }
         const safe = (s) => s.replace(/[^\w\-]+/g, '_');
         doc.save(`Releve_${safe(worker)}_${$('weekStart').value}.pdf`);
