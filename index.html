@@ -962,9 +962,13 @@
           <tr><td style="padding:2px 12px 2px 0;color:#6b7280;white-space:nowrap;vertical-align:top;">Empreinte</td><td style="font-family:Consolas,monospace;"><b>${esc(cert.hashShort)}</b></td></tr>
         </table>
       </td>
-      <td align="right" style="padding:14px 16px;vertical-align:top;">${sigImg ? `<img src="${sigImg}" alt="Signature de ${esc(worker)}" height="70" style="height:70px;width:auto;display:block;border:1px solid #e5e7eb;border-radius:4px;background:#fff;">` : ''}</td>
     </tr>
-    <tr><td colspan="2" style="padding:0 16px 12px;${font}font-size:11px;color:#9ca3af;word-break:break-all;">
+    ${sigImg ? `<tr><td style="padding:4px 16px 12px;${font}">
+      <div style="font-size:12px;color:#6b7280;">Signature manuscrite :</div>
+      <img src="${sigImg}" alt="Signature de ${esc(worker)}" width="240" style="width:240px;max-width:100%;height:auto;display:block;margin-top:4px;border:0;">
+      <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Si votre messagerie ne l'affiche pas ici, la signature figure en bas de l'email ou en pièce jointe.</div>
+    </td></tr>` : ''}
+    <tr><td style="padding:0 16px 12px;${font}font-size:11px;color:#9ca3af;word-break:break-all;">
       SHA-256 : ${esc(cert.hash || 'indisponible')}<br>
       L'empreinte est calculée sur le contenu complet de la fiche et la signature. Toute modification, même d'une minute, la change. Le PDF de la fiche porte la même empreinte.
     </td></tr></table>
