@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0d6efd">
+    <title>Relevé Fiche de Semaine</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { background-color: #f0f2f5; font-family: 'Segoe UI', sans-serif; padding-bottom: 175px; }
+        .header-app { background: linear-gradient(135deg, #0d6efd, #0a58ca); color: white; padding: 20px; border-radius: 0 0 20px 20px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; }
+        .card-day { border: none; border-radius: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 15px; overflow: hidden; background: white; }
+        .card-header { background: white; border-bottom: 1px solid #f0f0f0; padding: 15px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .card-header:not(.collapsed) { background: #e7f1ff; color: #0d6efd; font-weight: bold; }
+        .card-header .fa-chevron-down { transition: transform .2s; }
+        .card-header.collapsed .fa-chevron-down { transform: rotate(-90deg); }
+        .day-date { font-weight: normal; color: #6c757d; font-size: .85rem; margin-left: 6px; }
+        .day-badge { font-size: .8rem; }
+        .day-warn { color: #dc3545; font-size: .85rem; font-weight: 600; margin-top: 8px; }
+        .form-label { font-size: 0.85rem; color: #6c757d; font-weight: 600; margin-top: 10px; }
+        .btn-map { background-color: #e9ecef; color: #495057; border: 1px dashed #ced4da; width: 100%; text-align: left; padding: 10px; border-radius: 8px; margin-top: 5px; }
+        .btn-map.invalid { border: 1px solid #dc3545; color: #dc3545; background: #fff5f5; }
+        .signature-container.invalid { outline: 2px solid #dc3545; }
+        .form-status { text-align: center; font-size: .85rem; margin: -4px 0 8px; }
+        .week-total { margin-bottom: 4px !important; }
+        .btn-map.chosen { border: 1px solid #198754; color: #198754; background: #f0fff5; }
+        #map { height: 300px; width: 100%; border-radius: 10px; margin-top: 10px; }
+        .signature-container { background: white; border-radius: 15px; padding: 15px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        canvas#sig-canvas { border: 2px dashed #ccc; border-radius: 10px; width: 100%; height: 200px; cursor: crosshair; background-color: #fffcf5; touch-action: none; }
+        .fab-container { position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 15px 15px; z-index: 1000; background: white; box-shadow: 0 -2px 10px rgba(0,0,0,0.1); }
+        .week-total { text-align: center; font-size: .95rem; margin-bottom: 8px; }
+        .fab-buttons { display: flex; gap: 10px; }
+        .btn-action { flex: 1; padding: 15px; border-radius: 12px; font-weight: bold; font-size: 16px; border: none; color: white; }
+        .btn-action:disabled { opacity: .7; }
+        .btn-dl { background-color: #6c757d; }
+        .btn-send { background-color: #0d6efd; box-shadow: 0 4px 15px rgba(13, 110, 253, 0.4); }
+        .absence-wrapper { background-color: #fff3cd; padding: 10px; border-radius: 8px; margin-bottom: 10px; border: 1px solid #ffeeba; }
+        .hidden { display: none !important; }
+        .search-wrap { position: relative; }
+        #searchResults { max-height: 180px; overflow-y: auto; position: absolute; left: 0; right: 0; z-index: 9999; background: white; border: 1px solid #ddd; border-radius: 0 0 8px 8px; display: none; }
+        .search-item { padding: 10px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 14px; }
+        .search-item:hover, .search-item.active { background-color: #e7f1ff; }
+        .search-item small { color: #6c757d; display: block; }
+        .search-item mark { padding: 0; background: #fff3a0; }
+        .btn-reset { position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 12px; border-radius: 8px; cursor: pointer; transition: 0.3s; }
+        .btn-reset:hover { background: rgba(255,0,0,0.6); }
+    </style>
+</head>
+<body>
+
+<div class="header-app text-center">
+    <h3><i class="fas fa-file-contract me-2"></i>Fiche Semaine</h3>
+    <p class="m-0 opacity-75">Brasseur Misset - Techniq Batir - Service Pro & Amiante</p>
+    <button class="btn-reset" onclick="confirmReset()" title="Effacer pour nouvelle semaine" aria-label="Nouvelle semaine"><i class="fas fa-trash-alt"></i></button>
+</div>
+
+<div class="container">
+    <div class="card p-3 mb-4 border-0 shadow-sm rounded-4">
+        <div class="row g-2">
+            <div class="col-12">
+                <label class="form-label" for="workerName">Nom de l'ouvrier</label>
+                <input type="text" id="workerName" class="form-control form-control-lg" placeholder="Ex: Thomas" autocomplete="name">
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="weekStart">Lundi de la semaine</label>
+                <input type="date" id="weekStart" class="form-control">
+                <div class="small text-muted mt-1" id="weekLabel"></div>
+            </div>
+        </div>
+    </div>
+
+    <form id="weekForm" onsubmit="return false"><div id="daysContainer"></div></form>
+
+    <div class="signature-container">
+        <h5 class="text-primary"><i class="fas fa-pen-nib me-2"></i>Signature</h5>
+        <p class="small text-muted">Je certifie l'exactitude des horaires.</p>
+        <canvas id="sig-canvas"></canvas>
+        <div class="d-flex justify-content-between mt-2">
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearSignature()">Effacer</button>
+            <span class="small text-muted align-self-center" id="sig-status">En attente...</span>
+        </div>
+    </div>
+</div>
+
+<div class="fab-container">
+    <div class="week-total" id="weekTotal">Total semaine : <b>0h00</b></div>
+    <div class="form-status" id="formStatus"></div>
+    <div class="fab-buttons">
+        <button type="button" class="btn-action btn-dl" onclick="downloadPDF()">
+            <i class="fas fa-download"></i> PDF
+        </button>
+        <button type="button" class="btn-action btn-send" id="btnSubmit" onclick="sendEmail()">
+            <i class="fas fa-paper-plane"></i> Envoyer
+        </button>
+    </div>
+</div>
+
+<div class="modal fade" id="mapModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">📍 Recherche Chantier</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="search-wrap">
+                    <div class="input-group mb-1">
+                        <input type="search" id="addressSearch" class="form-control" placeholder="Adresse, rue ou ville (ex: 12 rue Jacquemart Revin)" autocomplete="off" autocorrect="off" spellcheck="false">
+                        <button class="btn btn-primary" type="button" onclick="searchAddress(true)"><i class="fas fa-search"></i></button>
+                    </div>
+                    <div id="searchResults"></div>
+                </div>
+                <button type="button" class="btn btn-outline-secondary w-100 btn-sm mb-2 mt-2" onclick="locateUser()"><i class="fas fa-crosshairs me-2"></i> Utiliser ma position GPS</button>
+                <div id="map"></div>
+                <div class="mt-3 text-center">
+                    <span id="distanceDisplay" class="fw-bold text-primary">-- km</span> <small class="text-muted">(à vol d'oiseau)</small><br>
+                    <span id="zoneDisplay" class="badge bg-success">Zone --</span>
+                    <div class="small text-muted mt-2 p-2 bg-light rounded border" id="addressDisplay"><i class="fas fa-info-circle"></i> Cherchez une ville ou cliquez sur la carte</div>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-primary w-100" id="confirmZone" disabled>Valider</button></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+
+<script>
+    // ============================================================
+    // ⚙️ CONFIGURATION
+    // ============================================================
+    const SERVICE_ID = "service_jdvgnv3";
+    const TEMPLATE_ID = "template_8uv2mtr";
+    const PUBLIC_KEY = "ZCTS4BK1SuysN0mOD";
+    const ENTREPRISE_GPS = { lat: 49.74192, lng: 4.72918 };
+    const HEURES_CONTRAT = 35;               // au-delà = heures supplémentaires
+    const LIMITE_HS_25 = 43;                 // HS majorées à 25 % jusqu'à 43h, puis 50 %
+    const STORAGE_KEY = 'btp_data_final';    // même clé qu'avant : rien n'est perdu
+    // Apparence de l'email
+    const ENTREPRISE_NOM = "Brasseur Misset";
+    const ENTREPRISE_SOUS_TITRE = "Techniq Batir · Service Pro & Amiante";
+    const COULEUR_EMAIL = "#0b3d91";
+    // ============================================================
+
+    emailjs.init(PUBLIC_KEY);
+
+    const days = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'];
+    const container = document.getElementById('daysContainer');
+    const $ = (id) => document.getElementById(id);
+    const field = (i, name) => document.querySelector(`#card-${i} [name="${name}"]`);
+
+    // ---------- Utilitaires ----------
+    function esc(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function toMin(t) { if (!t) return 0; const [h, m] = t.split(':').map(Number); return h * 60 + m; }
+    function minutesToH(m) { const h = Math.floor(m / 60); const min = m % 60; return `${h}h${min < 10 ? '0' : ''}${min}`; }
+    function parseLocalDate(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+    function toISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    function mondayOf(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+    function fmtShort(d) { return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }); }
+    function fmtLong(d) { return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+    function dayDate(i) { const w = $('weekStart').value; if (!w) return null; const d = parseLocalDate(w); d.setDate(d.getDate() + i); return d; }
+    function dayLabel(i) { const d = dayDate(i); return d ? `${days[i]} ${fmtShort(d)}` : days[i]; }
+
+    // ---------- Construction des jours ----------
+    days.forEach((day, index) => {
+        const isFirst = index === 0;
+        container.insertAdjacentHTML('beforeend', `
+        <div class="card-day" id="card-${index}">
+            <div class="card-header ${isFirst ? '' : 'collapsed'}" data-bs-toggle="collapse" data-bs-target="#collapse${index}" aria-expanded="${isFirst}">
+                <span>${day}<span class="day-date" id="date_${index}"></span></span>
+                <span class="d-flex align-items-center gap-2"><span class="badge bg-light text-secondary day-badge" id="badge_${index}">—</span><i class="fas fa-chevron-down"></i></span>
+            </div>
+            <div id="collapse${index}" class="collapse ${isFirst ? 'show' : ''}">
+                <div class="p-3 bg-white">
+                    <div class="form-check form-switch mb-3"><input class="form-check-input absent-switch" type="checkbox" id="absentSwitch_${index}" data-index="${index}"><label class="form-check-label fw-bold" for="absentSwitch_${index}">🏠 Absent</label></div>
+                    <div id="absentBlock_${index}" class="absence-wrapper hidden"><label class="form-label text-warning-emphasis">Motif :</label><select class="form-select" id="absentReason_${index}"><option value="Congés Payés">Congés Payés</option><option value="Maladie">Maladie</option><option value="Intempéries">Intempéries</option><option value="RTT">RTT / Récup</option><option value="Férié">Jour férié</option><option value="Autre">Autre</option></select></div>
+                    <div id="workBlock_${index}">
+                        ${!isFirst ? `<button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-3" onclick="copyPrevious(${index})"><i class="fas fa-copy me-1"></i> Copier la veille</button>` : ''}
+                        <label class="form-label">Chantier</label><input type="text" name="chantier" class="form-control" placeholder="Client / Ville">
+                        <label class="form-label">Zone & Adresse</label><button type="button" class="btn-map" onclick="openMap(${index})"><i class="fas fa-map-marker-alt"></i> <span class="zone-text">Choisir sur la carte</span></button>
+                        <input type="hidden" name="zone"><input type="hidden" name="address_gps"><input type="hidden" name="lat"><input type="hidden" name="lng">
+                        <div class="row mt-2"><div class="col-6"><label class="form-label">Embauche</label><input type="time" name="start" class="form-control"></div><div class="col-6"><label class="form-label">Fin</label><input type="time" name="end" class="form-control"></div></div>
+                        <div class="row mt-2 bg-light p-2 rounded mx-0"><div class="col-6"><label class="form-label small">Déb. Pause</label><input type="time" name="lunch_start" class="form-control" value="12:00"></div><div class="col-6"><label class="form-label small">Fin Pause</label><input type="time" name="lunch_end" class="form-control" value="13:00"></div></div>
+                        <div class="row mt-2"><div class="col-6"><label class="form-label">Repas</label><select name="meal" class="form-select"><option value="Panier">🧺 Panier</option><option value="Resto">🍽️ Resto</option></select></div><div class="col-6"><label class="form-label">Conducteur</label><div class="btn-group w-100" role="group"><input type="radio" class="btn-check" name="driver_${index}" id="dno_${index}" value="Non" checked><label class="btn btn-outline-secondary" for="dno_${index}">Non</label><input type="radio" class="btn-check" name="driver_${index}" id="dyes_${index}" value="Oui"><label class="btn btn-outline-primary" for="dyes_${index}">Oui</label></div></div></div>
+                        <div class="day-warn" id="warn_${index}"></div>
+                    </div>
+                </div>
+            </div>
+        </div>`);
+    });
+
+    // ---------- Lecture des données d'un jour ----------
+    function getDay(i) {
+        const driver = document.querySelector(`input[name="driver_${i}"]:checked`);
+        return {
+            absent: $(`absentSwitch_${i}`).checked,
+            reason: $(`absentReason_${i}`).value,
+            chantier: field(i, 'chantier').value.trim(),
+            zone: field(i, 'zone').value,
+            addr: field(i, 'address_gps').value,
+            lat: field(i, 'lat').value,
+            lng: field(i, 'lng').value,
+            start: field(i, 'start').value,
+            end: field(i, 'end').value,
+            ls: field(i, 'lunch_start').value,
+            le: field(i, 'lunch_end').value,
+            meal: field(i, 'meal').value,
+            driver: driver ? driver.value : 'Non'
+        };
+    }
+
+    // Heures travaillées : la pause n'est déduite que pour la partie qui chevauche la journée
+    // (une demi-journée 7h-12h ne perd donc pas sa pause de 12h-13h).
+    function dayMinutes(d) {
+        if (d.absent || !d.start || !d.end) return 0;
+        const s = toMin(d.start), e = toMin(d.end);
+        if (e <= s) return 0;
+        let pause = 0;
+        if (d.ls && d.le && toMin(d.le) > toMin(d.ls)) {
+            pause = Math.max(0, Math.min(e, toMin(d.le)) - Math.max(s, toMin(d.ls)));
+        }
+        return e - s - pause;
+    }
+
+    function dayWarnings(d) {
+        const w = [];
+        if (d.absent) return w;
+        if (dayMinutes(d) > 12 * 60) w.push('Plus de 12h dans la journée : vérifiez les horaires');
+        return w;
+    }
+
+    function computeWeek() {
+        const list = days.map((name, i) => {
+            const d = getDay(i);
+            d.name = name; d.label = dayLabel(i); d.minutes = dayMinutes(d);
+            d.worked = !d.absent && (d.chantier !== '' || d.minutes > 0);
+            return d;
+        });
+        const total = list.reduce((a, d) => a + d.minutes, 0);
+        const zones = {}, meals = { Panier: 0, Resto: 0 };
+        let driverDays = 0;
+        list.filter(d => d.worked).forEach(d => {
+            if (d.zone) zones[d.zone] = (zones[d.zone] || 0) + 1;
+            meals[d.meal] = (meals[d.meal] || 0) + 1;
+            if (d.driver === 'Oui') driverDays++;
+        });
+        return { list, total, sup: Math.max(0, total - HEURES_CONTRAT * 60), zones, meals, driverDays };
+    }
+
+    // ---------- Affichage dynamique ----------
+    function refreshUI() {
+        const w = $('weekStart').value;
+        if (w) {
+            const mon = parseLocalDate(w), fri = new Date(mon); fri.setDate(fri.getDate() + 4);
+            $('weekLabel').textContent = `Semaine du ${fmtLong(mon)} au ${fmtLong(fri)}`;
+        }
+        const wk = computeWeek();
+        const errs = validateWeek();
+        wk.list.forEach((d, i) => {
+            const date = dayDate(i);
+            $(`date_${i}`).textContent = date ? fmtShort(date) : '';
+            const badge = $(`badge_${i}`);
+            const dayErrs = errs.filter(e => e.i === i);
+            if (d.absent) { badge.className = 'badge bg-warning text-dark day-badge'; badge.textContent = d.reason; }
+            else if (showErrors && dayErrs.length) { badge.className = 'badge bg-danger day-badge'; badge.textContent = 'Incomplet'; }
+            else if (d.minutes > 0 && !dayErrs.length) { badge.className = 'badge bg-success day-badge'; badge.textContent = minutesToH(d.minutes); }
+            else if (d.minutes > 0) { badge.className = 'badge bg-primary day-badge'; badge.textContent = minutesToH(d.minutes); }
+            else { badge.className = 'badge bg-light text-secondary day-badge'; badge.textContent = 'À remplir'; }
+            // Messages : incohérences toujours visibles ; champs manquants visibles après un essai d'envoi
+            const msgs = new Set(dayErrs.filter(e => showErrors || !/manquant|non choisie/.test(e.short)).map(e => e.short));
+            dayWarnings(d).forEach(w => msgs.add(w));
+            $(`warn_${i}`).innerHTML = [...msgs].map(x => `<i class="fas fa-exclamation-triangle"></i> ${esc(x)}`).join('<br>');
+        });
+        applyValidationUI(errs);
+        $('weekTotal').innerHTML = `Total semaine : <b>${minutesToH(wk.total)}</b>` +
+            (wk.sup > 0 ? ` <span class="text-success">(+${minutesToH(wk.sup)} sup.)</span>` : '');
+    }
+
+    // ---------- Sauvegarde automatique ----------
+    let sigData = null; // signature en mémoire (dataURL)
+
+    function saveData() {
+        const data = { workerName: $('workerName').value, weekStart: $('weekStart').value, signature: sigData };
+        days.forEach((_, i) => {
+            const d = getDay(i);
+            Object.assign(data, {
+                [`absent_${i}`]: d.absent, [`reason_${i}`]: d.reason, [`chantier_${i}`]: field(i, 'chantier').value,
+                [`start_${i}`]: d.start, [`end_${i}`]: d.end, [`l_start_${i}`]: d.ls, [`l_end_${i}`]: d.le,
+                [`meal_${i}`]: d.meal, [`zone_${i}`]: d.zone, [`addr_${i}`]: d.addr, [`lat_${i}`]: d.lat,
+                [`lng_${i}`]: d.lng, [`driver_${i}`]: d.driver
+            });
+        });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { console.warn('Sauvegarde impossible', e); }
+    }
+    function persist() { saveData(); refreshUI(); }
+
+    function setDayZone(i, z) {
+        field(i, 'zone').value = z.zone || '';
+        field(i, 'address_gps').value = z.addr || '';
+        field(i, 'lat').value = z.lat || '';
+        field(i, 'lng').value = z.lng || '';
+        const btn = document.querySelector(`#card-${i} .btn-map`);
+        if (z.zone) {
+            btn.querySelector('.zone-text').innerHTML = `<b>Zone ${esc(z.zone)}</b>${z.dist ? ` · ${esc(z.dist)} km` : ''}<br><small>${esc(z.addr)}</small>`;
+            btn.classList.add('chosen');
+        } else {
+            btn.querySelector('.zone-text').textContent = 'Choisir sur la carte';
+            btn.classList.remove('chosen');
+        }
+    }
+
+    function setDriver(i, val) {
+        document.querySelectorAll(`input[name="driver_${i}"]`).forEach(r => r.checked = (r.value === val));
+    }
+
+    function toggleAbsence(i) {
+        const c = $(`absentSwitch_${i}`).checked;
+        $(`absentBlock_${i}`).classList.toggle('hidden', !c);
+        $(`workBlock_${i}`).classList.toggle('hidden', c);
+    }
+
+    function loadData() {
+        let data = {};
+        try { data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { data = {}; }
+        if (data.workerName) $('workerName').value = data.workerName;
+        $('weekStart').value = data.weekStart || toISO(mondayOf(new Date()));
+        days.forEach((_, i) => {
+            if (data[`absent_${i}`]) {
+                $(`absentSwitch_${i}`).checked = true;
+                $(`absentReason_${i}`).value = data[`reason_${i}`] || 'Congés Payés';
+                toggleAbsence(i);
+            }
+            const map = { chantier: 'chantier', start: 'start', end: 'end', l_start: 'lunch_start', l_end: 'lunch_end', meal: 'meal' };
+            for (const [k, name] of Object.entries(map)) {
+                if (data[`${k}_${i}`] !== undefined && data[`${k}_${i}`] !== '') field(i, name).value = data[`${k}_${i}`];
+            }
+            if (data[`zone_${i}`]) setDayZone(i, { zone: data[`zone_${i}`], addr: data[`addr_${i}`], lat: data[`lat_${i}`], lng: data[`lng_${i}`] });
+            if (data[`driver_${i}`]) setDriver(i, data[`driver_${i}`]);
+        });
+        if (data.signature) { sigData = data.signature; hasSigned = true; setSigStatus('ok'); }
+    }
+
+    // Un seul écouteur pour tous les champs (plus besoin de oninput partout)
+    document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.classList.contains('absent-switch')) toggleAbsence(Number(t.dataset.index));
+        if (t.id === 'workerName' || t.closest('#daysContainer')) persist();
+    });
+    $('weekStart').addEventListener('change', () => {
+        const v = $('weekStart').value;
+        if (v) {
+            const mon = mondayOf(parseLocalDate(v));
+            $('weekStart').value = toISO(mon); // on recale automatiquement sur le lundi
+        }
+        persist();
+    });
+
+    function confirmReset() {
+        if (confirm("🗑️ Tout effacer pour commencer une nouvelle semaine ?\n(Le nom de l'ouvrier est conservé.)")) {
+            resetWeek();
+        }
+    }
+    function resetWeek() {
+        const name = $('workerName').value;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ workerName: name }));
+        location.reload();
+    }
+
+    // ---------- Signature ----------
+    const canvas = $('sig-canvas');
+    const ctx = canvas.getContext('2d');
+    let isDrawing = false, hasSigned = false, lastWidth = 0;
+
+    function setSigStatus(state) {
+        const s = $('sig-status');
+        if (state === 'ok') { s.textContent = 'Signé ✅'; s.className = 'small text-success fw-bold align-self-center'; }
+        else if (state === 'progress') { s.textContent = 'Signature en cours...'; s.className = 'small text-muted align-self-center'; }
+        else { s.textContent = 'En attente...'; s.className = 'small text-muted align-self-center'; }
+    }
+    function resizeCanvas(force) {
+        const w = canvas.offsetWidth, h = canvas.offsetHeight;
+        if (!w || (!force && w === lastWidth)) return; // évite d'effacer la signature au scroll mobile
+        lastWidth = w;
+        const ratio = Math.max(window.devicePixelRatio || 1, 1);
+        canvas.width = w * ratio; canvas.height = h * ratio;
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#000';
+        if (sigData) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, w, h); img.src = sigData; }
+    }
+    function pointerPos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); canvas.setPointerCapture(e.pointerId); isDrawing = true;
+        const p = pointerPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.1, p.y + 0.1); ctx.stroke();
+        setSigStatus('progress');
+    });
+    canvas.addEventListener('pointermove', (e) => { if (!isDrawing) return; const p = pointerPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+    function stopDraw() {
+        if (!isDrawing) return;
+        isDrawing = false; hasSigned = true; sigData = canvas.toDataURL('image/png');
+        setSigStatus('ok'); persist();
+    }
+    canvas.addEventListener('pointerup', stopDraw);
+    canvas.addEventListener('pointercancel', stopDraw);
+    window.addEventListener('resize', () => resizeCanvas(false));
+
+    function clearSignature() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        hasSigned = false; sigData = null; setSigStatus('wait'); persist();
+    }
+    // Version compacte (JPEG fond blanc) : EmailJS limite la taille totale des variables à ~50 Ko
+    function signatureCompact(width = 360) {
+        const c = document.createElement('canvas');
+        c.width = width; c.height = Math.round(width * canvas.height / canvas.width);
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(canvas, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.7);
+    }
+
+    // ---------- Carte ----------
+    let map, marker, currentDayIndexForMap = null, pick = null;
+    const mapModalEl = $('mapModal');
+    const mapModal = new bootstrap.Modal(mapModalEl);
+    const confirmBtn = $('confirmZone');
+
+    function initMap() {
+        if (map) return;
+        map = L.map('map').setView([ENTREPRISE_GPS.lat, ENTREPRISE_GPS.lng], 9);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(map);
+        L.circleMarker([ENTREPRISE_GPS.lat, ENTREPRISE_GPS.lng], { radius: 8, color: '#0d6efd', fillOpacity: .8 }).addTo(map).bindTooltip('🏢 Dépôt');
+        map.on('click', (e) => setPick(e.latlng));
+    }
+    function openMap(index) {
+        currentDayIndexForMap = index;
+        resetPick();
+        mapModal.show();
+    }
+    mapModalEl.addEventListener('shown.bs.modal', () => {
+        initMap();
+        map.invalidateSize();
+        const d = getDay(currentDayIndexForMap);
+        if (d.lat && d.lng) {
+            const ll = { lat: Number(d.lat), lng: Number(d.lng) };
+            map.setView(ll, 13); setPick(ll, d.addr);
+        } else {
+            map.setView([ENTREPRISE_GPS.lat, ENTREPRISE_GPS.lng], 9);
+        }
+    });
+    function resetPick() {
+        pick = null;
+        if (marker && map) { map.removeLayer(marker); marker = null; }
+        confirmBtn.disabled = true;
+        $('distanceDisplay').textContent = '-- km';
+        $('zoneDisplay').textContent = 'Zone --';
+        $('addressDisplay').innerHTML = '<i class="fas fa-info-circle"></i> Cherchez une ville ou cliquez sur la carte';
+        $('searchResults').style.display = 'none';
+        $('addressSearch').value = '';
+        suggestions = [];
+    }
+    function setPick(latlng, name = null) {
+        if (marker) map.removeLayer(marker);
+        marker = L.marker(latlng).addTo(map);
+        const dist = calculateDistance(ENTREPRISE_GPS.lat, ENTREPRISE_GPS.lng, latlng.lat, latlng.lng);
+        const zone = getZoneFromDistance(dist);
+        const current = pick = {
+            lat: Number(latlng.lat).toFixed(6), lng: Number(latlng.lng).toFixed(6),
+            zone: String(zone), dist: dist.toFixed(1),
+            addr: name || `GPS: ${Number(latlng.lat).toFixed(5)}, ${Number(latlng.lng).toFixed(5)}`
+        };
+        $('distanceDisplay').textContent = current.dist + ' km';
+        $('zoneDisplay').textContent = 'Zone ' + zone;
+        confirmBtn.disabled = false;
+        if (name) { $('addressDisplay').innerHTML = `<b>📍 ${esc(name)}</b>`; return; }
+        $('addressDisplay').innerHTML = '<i class="fas fa-spinner fa-spin"></i> Recherche de l\'adresse...';
+        reverseGeocode(current.lat, current.lng)
+            .then(label => {
+                if (pick !== current) return; // l'utilisateur a cliqué ailleurs entre-temps
+                if (label) current.addr = label;
+                $('addressDisplay').innerHTML = `<b>📍 ${esc(current.addr)}</b>`;
+            })
+            .catch(() => { if (pick === current) $('addressDisplay').innerHTML = `<b>📍 ${esc(current.addr)}</b>`; });
+    }
+    // ---------- Recherche d'adresses ----------
+    // 1) API Adresse officielle (IGN / Base Adresse Nationale) : toutes les adresses de France,
+    //    tolère les fautes de frappe, gratuite et sans clé. Résultats triés en favorisant ceux proches du dépôt.
+    // 2) Si rien trouvé : repli sur OpenStreetMap (Nominatim), utile pour la Belgique ou les lieux-dits.
+    const GEO_API = 'https://data.geopf.fr/geocodage';
+    let searchTimer = null, searchSeq = 0, suggestions = [], activeSuggestion = -1;
+
+    async function searchBAN(query, autocomplete) {
+        const url = `${GEO_API}/search?q=${encodeURIComponent(query)}&limit=7&autocomplete=${autocomplete ? 1 : 0}&lat=${ENTREPRISE_GPS.lat}&lon=${ENTREPRISE_GPS.lng}`;
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('BAN ' + r.status);
+        const data = await r.json();
+        return (data.features || []).map(f => {
+            const p = f.properties;
+            const kind = { housenumber: 'Adresse', street: 'Rue', locality: 'Lieu-dit', municipality: 'Commune' }[p.type] || '';
+            return {
+                lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+                label: p.label,
+                title: p.type === 'municipality' ? p.city : p.name,
+                detail: [p.type === 'municipality' ? '' : `${p.postcode} ${p.city}`, kind, p.context].filter(Boolean).join(' · ')
+            };
+        });
+    }
+    async function searchNominatim(query) {
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=fr&countrycodes=fr,be,lu&q=${encodeURIComponent(query)}`);
+        const data = await r.json();
+        return data.map(p => {
+            const parts = p.display_name.split(',').map(s => s.trim());
+            return { lat: parseFloat(p.lat), lng: parseFloat(p.lon), label: parts.slice(0, 3).join(', '), title: parts.slice(0, 2).join(', '), detail: parts.slice(2, 5).join(', ') + ' · OSM' };
+        });
+    }
+
+    function highlight(text, query) {
+        let html = esc(text);
+        query.split(/\s+/).filter(w => w.length >= 2).forEach(w => {
+            const safe = esc(w).replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+            const re = new RegExp('(' + safe + ')', 'gi');
+            html = html.replace(re, '<mark>$1</mark>');
+        });
+        return html;
+    }
+
+    function renderSuggestions(list, query, message) {
+        const box = $('searchResults');
+        suggestions = list; activeSuggestion = -1;
+        box.style.display = 'block';
+        if (message) { box.innerHTML = `<div class="search-item text-muted">${message}</div>`; return; }
+        box.innerHTML = '';
+        list.forEach((s, i) => {
+            const div = document.createElement('div');
+            div.className = 'search-item';
+            div.innerHTML = `<i class="fas fa-map-pin text-danger me-1"></i> <b>${highlight(s.title, query)}</b><small>${esc(s.detail)}</small>`;
+            div.addEventListener('mousedown', (e) => { e.preventDefault(); chooseSuggestion(i); });
+            box.appendChild(div);
+        });
+    }
+
+    function chooseSuggestion(i) {
+        const s = suggestions[i];
+        if (!s) return;
+        map.setView([s.lat, s.lng], 16);
+        setPick({ lat: s.lat, lng: s.lng }, s.label);
+        $('searchResults').style.display = 'none';
+        $('addressSearch').value = s.label;
+        $('addressSearch').blur(); // ferme le clavier sur mobile
+    }
+
+    async function searchAddress(full = false) {
+        const query = $('addressSearch').value.trim();
+        if (query.length < 3) { $('searchResults').style.display = 'none'; return; }
+        const seq = ++searchSeq;
+        renderSuggestions([], query, '<i class="fas fa-spinner fa-spin"></i> Recherche...');
+        try {
+            let list = await searchBAN(query, !full);
+            if (!list.length) list = await searchNominatim(query);
+            if (seq !== searchSeq) return; // une frappe plus récente a pris le relais
+            if (!list.length) renderSuggestions([], query, 'Aucun résultat. Essayez « rue + ville » ou cliquez sur la carte.');
+            else renderSuggestions(list, query);
+        } catch (e) {
+            if (seq === searchSeq) renderSuggestions([], query, 'Erreur réseau, réessayez.');
+        }
+    }
+
+    const searchInput = $('addressSearch');
+    searchInput.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => searchAddress(false), 300); // suggestions pendant la frappe
+    });
+    searchInput.addEventListener('keydown', (e) => {
+        const items = $('searchResults').querySelectorAll('.search-item');
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (!suggestions.length) return;
+            e.preventDefault();
+            activeSuggestion = (activeSuggestion + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length;
+            items.forEach((el, i) => el.classList.toggle('active', i === activeSuggestion));
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(searchTimer);
+            if (activeSuggestion >= 0) chooseSuggestion(activeSuggestion);
+            else if (suggestions.length) chooseSuggestion(0);
+            else searchAddress(true);
+        } else if (e.key === 'Escape') {
+            $('searchResults').style.display = 'none';
+        }
+    });
+    searchInput.addEventListener('focus', () => { if (suggestions.length) $('searchResults').style.display = 'block'; });
+    searchInput.addEventListener('blur', () => setTimeout(() => { $('searchResults').style.display = 'none'; }, 150));
+
+    async function reverseGeocode(lat, lng) {
+        try {
+            const r = await fetch(`${GEO_API}/reverse?lat=${lat}&lon=${lng}&limit=1`);
+            const f = (await r.json()).features?.[0];
+            if (f) return f.properties.label;
+        } catch (e) { /* repli ci-dessous */ }
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=fr&lat=${lat}&lon=${lng}`);
+        const d = await r.json();
+        return d && d.display_name ? d.display_name.split(',').slice(0, 3).join(',').trim() : null;
+    }
+    function locateUser() {
+        if (!navigator.geolocation) { alert('GPS non disponible sur cet appareil'); return; }
+        navigator.geolocation.getCurrentPosition(
+            (p) => { const ll = { lat: p.coords.latitude, lng: p.coords.longitude }; map.setView(ll, 15); setPick(ll); },
+            () => alert('Impossible d\'obtenir la position GPS (autorisation refusée ?)'),
+            { enableHighAccuracy: true, timeout: 15000 }
+        );
+    }
+    confirmBtn.addEventListener('click', () => {
+        if (!pick) return;
+        setDayZone(currentDayIndexForMap, pick);
+        persist();
+        mapModal.hide();
+    });
+    function calculateDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+    function getZoneFromDistance(km) { if (km <= 10) return 1; if (km <= 20) return 2; if (km <= 30) return 3; if (km <= 40) return 4; if (km <= 50) return 5; return 6; }
+
+    // ---------- Copier la veille ----------
+    function copyPrevious(i) {
+        const p = i - 1;
+        if ($(`absentSwitch_${p}`).checked) { alert(`${days[p]} est marqué absent : rien à copier.`); return; }
+        ['chantier', 'start', 'end', 'lunch_start', 'lunch_end', 'meal'].forEach(n => field(i, n).value = field(p, n).value);
+        setDriver(i, getDay(p).driver);
+        const prev = getDay(p);
+        if (prev.zone) {
+            const dist = (prev.lat && prev.lng) ? calculateDistance(ENTREPRISE_GPS.lat, ENTREPRISE_GPS.lng, +prev.lat, +prev.lng).toFixed(1) : '';
+            setDayZone(i, { ...prev, dist });
+        }
+        persist();
+    }
+
+    // ---------- Validation complète (obligatoire pour envoyer) ----------
+    // Chaque jour doit être soit « Absent » (avec motif), soit entièrement rempli et cohérent.
+    function validateWeek() {
+        const errs = [];
+        const add = (i, name, msg) => errs.push({ i, name, msg: (i === null ? '' : days[i] + ' : ') + msg, short: msg });
+        if (!$('workerName').value.trim()) add(null, 'workerName', "Nom de l'ouvrier manquant");
+        if (!$('weekStart').value) add(null, 'weekStart', 'Date de la semaine manquante');
+        days.forEach((_, i) => {
+            const d = getDay(i);
+            if (d.absent) { if (!d.reason) add(i, 'reason', "motif d'absence manquant"); return; }
+            if (!d.chantier) add(i, 'chantier', 'chantier manquant');
+            if (!d.zone) add(i, 'zone', 'zone / adresse non choisie sur la carte');
+            if (!d.start) add(i, 'start', "heure d'embauche manquante");
+            if (!d.end) add(i, 'end', 'heure de fin manquante');
+            if (d.start && d.end && toMin(d.end) <= toMin(d.start)) add(i, 'end', "l'heure de fin doit être après l'embauche");
+            if (!d.ls) add(i, 'lunch_start', 'début de pause manquant');
+            if (!d.le) add(i, 'lunch_end', 'fin de pause manquante');
+            if (d.ls && d.le && toMin(d.le) <= toMin(d.ls)) add(i, 'lunch_end', 'la fin de pause doit être après le début');
+            else if (d.ls && d.le && d.start && d.end && toMin(d.end) > toMin(d.start)) {
+                const s = toMin(d.start), e = toMin(d.end), ps = toMin(d.ls), pe = toMin(d.le);
+                const inside = ps >= s && pe <= e, outside = pe <= s || ps >= e; // hors journée = demi-journée, OK
+                if (!inside && !outside) add(i, 'lunch_start', "la pause déborde sur l'embauche ou la fin");
+            }
+        });
+        if (!hasSigned) add(null, 'signature', 'Signature manquante');
+        return errs;
+    }
+
+    let showErrors = false; // passe à true au premier essai d'envoi : les champs fautifs s'affichent en rouge
+
+    function applyValidationUI(errs) {
+        document.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+        document.querySelectorAll('.btn-map.invalid').forEach(el => el.classList.remove('invalid'));
+        document.querySelector('.signature-container').classList.remove('invalid');
+        const status = $('formStatus');
+        status.innerHTML = errs.length
+            ? `<span class="text-danger"><i class="fas fa-exclamation-circle"></i> ${errs.length} élément(s) à compléter</span>`
+            : `<span class="text-success"><i class="fas fa-check-circle"></i> Fiche complète, prête à envoyer</span>`;
+        if (!showErrors) return;
+        errs.forEach(e => {
+            if (e.name === 'signature') return document.querySelector('.signature-container').classList.add('invalid');
+            if (e.i === null) return $(e.name).classList.add('is-invalid');
+            if (e.name === 'zone') return document.querySelector(`#card-${e.i} .btn-map`).classList.add('invalid');
+            if (e.name === 'reason') return $(`absentReason_${e.i}`).classList.add('is-invalid');
+            field(e.i, e.name).classList.add('is-invalid');
+        });
+    }
+
+    function focusFirstError(e) {
+        if (e.name === 'signature') { document.querySelector('.signature-container').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+        if (e.i === null) { $(e.name).focus(); $(e.name).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+        bootstrap.Collapse.getOrCreateInstance($(`collapse${e.i}`), { toggle: false }).show();
+        setTimeout(() => {
+            const el = e.name === 'zone' ? document.querySelector(`#card-${e.i} .btn-map`) : (field(e.i, e.name) || $(`card-${e.i}`));
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 400);
+    }
+
+    function checkBeforeSend() {
+        const errs = validateWeek();
+        if (errs.length) {
+            showErrors = true;
+            refreshUI();
+            const list = errs.slice(0, 10).map(e => '• ' + e.msg).join('\n');
+            alert(`⛔ Envoi impossible : la fiche n'est pas complète.\n\n${list}${errs.length > 10 ? `\n… et ${errs.length - 10} autre(s)` : ''}\n\nLes champs à corriger sont en rouge.`);
+            focusFirstError(errs[0]);
+            return null;
+        }
+        const wk = computeWeek();
+        const long = wk.list.filter(d => d.minutes > 12 * 60).map(d => d.name);
+        if (long.length && !confirm(`Plus de 12h travaillées : ${long.join(', ')}.\nConfirmez-vous ces horaires ?`)) return null;
+        return { worker: $('workerName').value.trim(), wk };
+    }
+
+    // Le PDF reste possible en brouillon (utile pour vérifier), mais avec un avertissement
+    function checkBeforePDF() {
+        const worker = $('workerName').value.trim();
+        if (!worker) { alert("Indiquez le nom de l'ouvrier."); $('workerName').focus(); return null; }
+        const errs = validateWeek().filter(e => e.name !== 'signature');
+        if (errs.length && !confirm(`La fiche est incomplète (${errs.length} élément(s) à compléter).\nTélécharger quand même un PDF brouillon ?`)) return null;
+        return { worker, wk: computeWeek() };
+    }
+    function zoneSummary(zones) {
+        const parts = Object.keys(zones).sort().map(z => `${zones[z]} × Zone ${z}`);
+        return parts.length ? parts.join(', ') : 'Aucune zone';
+    }
+
+    // ---------- Construction de l'email (compatible Gmail / Outlook / mobile) ----------
+    function isoWeek(d) {
+        const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+        const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+        return { week: Math.ceil(((t - y0) / 86400000 + 1) / 7), year: t.getUTCFullYear() };
+    }
+
+    function payroll(wk) {
+        const base = HEURES_CONTRAT * 60;
+        const hs = Math.max(0, wk.total - base);
+        const hs25 = Math.min(hs, (LIMITE_HS_25 - HEURES_CONTRAT) * 60);
+        const absences = {};
+        wk.list.filter(d => d.absent).forEach(d => absences[d.reason] = (absences[d.reason] || 0) + 1);
+        return { normal: Math.min(wk.total, base), hs25, hs50: hs - hs25, absences };
+    }
+
+    function buildEmail(worker, wk, signDate, sigDataUrl) {
+        const C = COULEUR_EMAIL;
+        const mon = parseLocalDate($('weekStart').value);
+        const fri = new Date(mon); fri.setDate(fri.getDate() + 4);
+        const { week, year } = isoWeek(mon);
+        const ref = `S${String(week).padStart(2, '0')}-${year}-${worker.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Z0-9]+/g, '')}`;
+        const subject = `Relevé d'heures – ${worker} – Semaine ${week} (${fmtShort(mon)} au ${fmtShort(fri)})`;
+        const p = payroll(wk);
+        const font = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;";
+        const muted = 'color:#6b7280;font-size:12px;';
+        const cell = 'padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:#111827;vertical-align:top;';
+        const th = `padding:8px;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;text-align:left;border-bottom:2px solid ${C};`;
+        const h = minutesToH;
+
+        const kpi = (value, label, highlight) => `
+            <td width="25%" style="padding:4px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${highlight ? C : '#f3f6fb'};border-radius:8px;">
+                <tr><td align="center" style="padding:14px 6px;">
+                  <div style="${font}font-size:22px;font-weight:700;color:${highlight ? '#ffffff' : C};line-height:1.1;">${value}</div>
+                  <div style="${font}font-size:11px;color:${highlight ? '#dbe4ff' : '#6b7280'};margin-top:4px;text-transform:uppercase;letter-spacing:.4px;">${label}</div>
+                </td></tr>
+              </table>
+            </td>`;
+
+        const recapRow = (label, value, strong) => `
+            <tr><td style="padding:7px 0;border-bottom:1px solid #eef0f3;${font}font-size:13px;color:#374151;">${label}</td>
+                <td align="right" style="padding:7px 0;border-bottom:1px solid #eef0f3;${font}font-size:13px;color:#111827;${strong ? 'font-weight:700;' : ''}">${value}</td></tr>`;
+
+        const zoneRows = Object.keys(wk.zones).sort().map(z => recapRow(`Indemnité trajet – Zone ${esc(z)}`, `${wk.zones[z]} j`)).join('');
+        const absRows = Object.keys(p.absences).map(r => recapRow(`Absence – ${esc(r)}`, `${p.absences[r]} j`)).join('');
+
+        const dayRows = wk.list.map(d => {
+            const date = `<div style="${muted}">${esc(d.label.split(' ')[1] || '')}</div>`;
+            if (d.absent) {
+                return `<tr><td style="${cell}${font}"><b>${esc(d.name)}</b>${date}</td>
+                  <td colspan="5" style="${cell}${font}"><span style="display:inline-block;background:#fff4e5;color:#b45309;border:1px solid #fcd9a5;border-radius:12px;padding:3px 10px;font-size:12px;font-weight:600;">Absent · ${esc(d.reason)}</span></td>
+                  <td align="right" style="${cell}${font}color:#9ca3af;">—</td></tr>`;
+            }
+            const maps = (d.lat && d.lng) ? ` · <a href="https://www.google.com/maps?q=${encodeURIComponent(d.lat + ',' + d.lng)}" style="color:${C};text-decoration:none;">Carte</a>` : '';
+            return `<tr><td style="${cell}${font}"><b>${esc(d.name)}</b>${date}</td>
+              <td style="${cell}${font}"><b>${esc(d.chantier)}</b><div style="${muted}">${esc(d.addr)}${maps}</div></td>
+              <td style="${cell}${font}white-space:nowrap;">${esc(d.start)} – ${esc(d.end)}<div style="${muted}">pause ${esc(d.ls)}–${esc(d.le)}</div></td>
+              <td align="center" style="${cell}${font}"><span style="display:inline-block;background:#eef2ff;color:${C};border-radius:10px;padding:2px 8px;font-weight:600;font-size:12px;">Z${esc(d.zone)}</span></td>
+              <td style="${cell}${font}">${esc(d.meal)}</td>
+              <td align="center" style="${cell}${font}">${d.driver === 'Oui' ? '✔' : '<span style="color:#9ca3af;">—</span>'}</td>
+              <td align="right" style="${cell}${font}font-weight:700;">${h(d.minutes)}</td></tr>`;
+        }).join('');
+
+        const html = `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:24px 0;">
+<tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+
+  <!-- En-tête -->
+  <tr><td style="background:${C};padding:20px 24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="${font}color:#ffffff;">
+        <div style="font-size:18px;font-weight:700;">${esc(ENTREPRISE_NOM)}</div>
+        <div style="font-size:12px;color:#c7d2fe;">${esc(ENTREPRISE_SOUS_TITRE)}</div>
+      </td>
+      <td align="right" style="${font}color:#ffffff;">
+        <div style="font-size:11px;color:#c7d2fe;text-transform:uppercase;letter-spacing:.5px;">Relevé d'heures</div>
+        <div style="font-size:15px;font-weight:700;">Semaine ${week}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!-- Identité -->
+  <tr><td style="padding:20px 24px 8px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="${font}">
+        <div style="${muted}text-transform:uppercase;letter-spacing:.4px;">Salarié</div>
+        <div style="font-size:18px;font-weight:700;color:#111827;">${esc(worker)}</div>
+      </td>
+      <td style="${font}">
+        <div style="${muted}text-transform:uppercase;letter-spacing:.4px;">Période</div>
+        <div style="font-size:14px;color:#111827;">du ${fmtLong(mon)} au ${fmtLong(fri)}</div>
+      </td>
+      <td align="right" style="${font}">
+        <div style="${muted}text-transform:uppercase;letter-spacing:.4px;">Référence</div>
+        <div style="font-size:13px;color:#111827;font-family:Consolas,monospace;">${esc(ref)}</div>
+      </td>
+    </tr></table>
+  </td></tr>
+
+  <!-- Chiffres clés -->
+  <tr><td style="padding:8px 20px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      ${kpi(h(wk.total), 'Heures totales', true)}
+      ${kpi(h(wk.sup), 'Heures sup.')}
+      ${kpi(wk.meals.Panier + wk.meals.Resto, 'Repas')}
+      ${kpi(wk.driverDays, 'Jours conducteur')}
+    </tr></table>
+  </td></tr>
+
+  <!-- Récap paie -->
+  <tr><td style="padding:16px 24px 4px;">
+    <div style="${font}font-size:14px;font-weight:700;color:${C};margin-bottom:6px;">Récapitulatif pour la paie</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${recapRow(`Heures normales (base ${HEURES_CONTRAT}h)`, h(p.normal))}
+      ${recapRow(`Heures sup. majorées 25 % (${HEURES_CONTRAT + 1}e à ${LIMITE_HS_25}e h)`, h(p.hs25), p.hs25 > 0)}
+      ${recapRow(`Heures sup. majorées 50 % (au-delà de ${LIMITE_HS_25}h)`, h(p.hs50), p.hs50 > 0)}
+      ${recapRow('Paniers repas', `${wk.meals.Panier}`)}
+      ${recapRow('Repas restaurant', `${wk.meals.Resto}`)}
+      ${zoneRows}
+      ${recapRow('Jours conducteur', `${wk.driverDays} j`)}
+      ${absRows}
+    </table>
+  </td></tr>
+
+  <!-- Détail -->
+  <tr><td style="padding:20px 24px 4px;">
+    <div style="${font}font-size:14px;font-weight:700;color:${C};margin-bottom:6px;">Détail de la semaine</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+      <tr><td style="${th}${font}">Jour</td><td style="${th}${font}">Chantier</td><td style="${th}${font}">Horaires</td><td align="center" style="${th}${font}text-align:center;">Zone</td><td style="${th}${font}">Repas</td><td align="center" style="${th}${font}text-align:center;">Cond.</td><td align="right" style="${th}${font}text-align:right;">Heures</td></tr>
+      ${dayRows}
+      <tr><td colspan="6" style="padding:12px 8px;${font}font-size:13px;font-weight:700;color:#111827;">Total de la semaine</td>
+          <td align="right" style="padding:12px 8px;${font}font-size:15px;font-weight:700;color:${C};">${h(wk.total)}</td></tr>
+    </table>
+  </td></tr>
+
+  <!-- Certification -->
+  <tr><td style="padding:16px 24px 20px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;"><tr>
+      <td style="padding:14px 16px;${font}">
+        <div style="font-size:13px;color:#111827;">✔ <b>${esc(worker)}</b> certifie l'exactitude des horaires ci-dessus.</div>
+        <div style="${muted}margin-top:2px;">Signé électroniquement le ${signDate.toLocaleDateString('fr-FR')} à ${signDate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
+      </td>
+      <td align="right" style="padding:8px 16px;">${sigDataUrl ? `<img src="${sigDataUrl}" alt="Signature" height="60" style="height:60px;width:auto;display:block;border:0;">` : ''}</td>
+    </tr></table>
+  </td></tr>
+
+  <!-- Pied -->
+  <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:12px 24px;${font}${muted}text-align:center;">
+    Document généré automatiquement par l'application Fiche Semaine · Réf. ${esc(ref)}
+  </td></tr>
+
+</table>
+</td></tr>
+</table>`;
+        return { subject, ref, html };
+    }
+
+    // ---------- Envoi email ----------
+    function sendEmail() {
+        const ok = checkBeforeSend();
+        if (!ok) return;
+        const { worker, wk } = ok;
+        if (!navigator.onLine) { alert('Pas de connexion internet. Vos données sont sauvegardées, réessayez plus tard.'); return; }
+        if (!confirm(`Envoyer la fiche de ${worker} ?\nTotal : ${minutesToH(wk.total)}${wk.sup ? ` (+${minutesToH(wk.sup)} sup.)` : ''}`)) return;
+
+        const btn = $('btnSubmit');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Envoi...'; btn.disabled = true;
+
+        const signDate = new Date();
+        const sig = signatureCompact();
+        const mail = buildEmail(worker, wk, signDate, sig);
+
+        // Modèle EmailJS conseillé : Objet = {{email_subject}}  /  Contenu = {{{message_html}}}
+        emailjs.send(SERVICE_ID, TEMPLATE_ID, {
+            email_subject: mail.subject,
+            reference: mail.ref,
+            worker_name: worker,
+            week_date: $('weekLabel').textContent || $('weekStart').value,
+            message_html: mail.html,
+            signature_img: sig,
+            sign_date: signDate.toLocaleString('fr-FR')
+        })
+        .then(() => {
+            btn.innerHTML = '<i class="fas fa-check"></i> Envoyé';
+            setTimeout(() => {
+                if (confirm("✅ Fiche envoyée !\n\nEffacer maintenant pour préparer la semaine suivante ?")) resetWeek();
+                else { btn.innerHTML = '<i class="fas fa-paper-plane"></i> Renvoyer'; btn.disabled = false; }
+            }, 300);
+        })
+        .catch((err) => {
+            alert('❌ Erreur envoi : ' + (err && err.text ? err.text : JSON.stringify(err)) + '\nVos données sont conservées.');
+            btn.innerHTML = '<i class="fas fa-redo"></i> Réessayer'; btn.disabled = false;
+        });
+    }
+
+    // ---------- PDF ----------
+    function downloadPDF() {
+        const ok = checkBeforePDF();
+        if (!ok) return;
+        const { worker, wk } = ok;
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'landscape' });
+        const pageH = doc.internal.pageSize.getHeight();
+
+        doc.setFontSize(16); doc.text(`Fiche de semaine - ${worker}`, 14, 15);
+        doc.setFontSize(10); doc.setTextColor(100);
+        doc.text($('weekLabel').textContent, 14, 22);
+        doc.text('Brasseur Misset - Techniq Batir - Service Pro & Amiante', 14, 27);
+        doc.setTextColor(0);
+
+        const rows = wk.list.map(d => {
+            if (d.absent) return [d.label, { content: 'ABSENT : ' + d.reason, colSpan: 9, styles: { textColor: [200, 0, 0], fontStyle: 'bold' } }];
+            if (!d.worked) return [d.label, { content: '-', colSpan: 9, styles: { textColor: [180, 180, 180] } }];
+            return [d.label, d.chantier || '-', d.start, d.end, `${d.ls} - ${d.le}`, minutesToH(d.minutes), d.meal, d.driver, d.zone ? 'Z' + d.zone : '?', d.addr];
+        });
+        doc.autoTable({
+            head: [['Jour', 'Chantier', 'Déb.', 'Fin', 'Pause', 'Heures', 'Repas', 'Cond.', 'Zone', 'Adresse']],
+            body: rows,
+            foot: [[{ content: 'TOTAL', colSpan: 5 }, minutesToH(wk.total), { content: wk.sup ? `dont ${minutesToH(wk.sup)} sup.` : '', colSpan: 4 }]],
+            startY: 32,
+            styles: { fontSize: 9 },
+            columnStyles: { 9: { cellWidth: 70 } }
+        });
+
+        let y = doc.lastAutoTable.finalY + 8;
+        if (y + 45 > pageH) { doc.addPage(); y = 20; }
+        doc.setFontSize(10);
+        doc.text(`Repas : ${wk.meals.Panier} panier(s), ${wk.meals.Resto} resto(s)   |   Déplacements : ${zoneSummary(wk.zones)}   |   Conducteur : ${wk.driverDays} jour(s)`, 14, y);
+        if (hasSigned) {
+            doc.text(`Signé le ${new Date().toLocaleString('fr-FR')} :`, 14, y + 8);
+            doc.addImage(signatureCompact(600), 'JPEG', 14, y + 10, 60, 60 * canvas.height / canvas.width);
+        }
+        const safe = (s) => s.replace(/[^\w\-]+/g, '_');
+        doc.save(`Releve_${safe(worker)}_${$('weekStart').value}.pdf`);
+    }
+
+    // ---------- Démarrage ----------
+    loadData();
+    refreshUI();
+    requestAnimationFrame(() => resizeCanvas(true));
+</script>
+</body>
+</html>
