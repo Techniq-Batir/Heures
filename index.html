@@ -4,7 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0d6efd">
-    <title>Relevé Fiche de Semaine</title>
+    <title>Feuille d'Heures</title>
+    <meta name="application-name" content="Feuille d'Heures">
+    <meta name="description" content="Relevé d'heures hebdomadaire – Brasseur Misset">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Feuille d'Heures">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -21,6 +30,11 @@
         .day-warn { color: #dc3545; font-size: .85rem; font-weight: 600; margin-top: 8px; }
         .form-label { font-size: 0.85rem; color: #6c757d; font-weight: 600; margin-top: 10px; }
         .btn-map { background-color: #e9ecef; color: #495057; border: 1px dashed #ced4da; width: 100%; text-align: left; padding: 10px; border-radius: 8px; margin-top: 5px; }
+        .btn-install { width: 100%; background: linear-gradient(135deg, #0d6efd, #0b3d91); border: none; color: #fff; border-radius: 12px; padding: 13px; font-weight: 700; box-shadow: 0 3px 10px rgba(13,110,253,.3); }
+        .install-step { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+        .install-step .num { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #0d6efd; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+        .btn-reminder { width: 100%; background: #fff; border: 1px dashed #0d6efd; color: #0d6efd; border-radius: 12px; padding: 12px; font-weight: 600; }
+        .btn-reminder.done { border-style: solid; border-color: #d1e7dd; color: #198754; background: #f4fbf7; font-weight: normal; }
         .btn-map.invalid { border: 1px solid #dc3545; color: #dc3545; background: #fff5f5; }
         .signature-container.invalid { outline: 2px solid #dc3545; }
         .form-status { text-align: center; font-size: .85rem; margin: -4px 0 8px; }
@@ -51,7 +65,7 @@
 <body>
 
 <div class="header-app text-center">
-    <h3><i class="fas fa-file-contract me-2"></i>Fiche Semaine</h3>
+    <h3><i class="fas fa-file-contract me-2"></i>Feuille d'Heures</h3>
     <p class="m-0 opacity-75">Brasseur Misset - Techniq Batir - Service Pro & Amiante</p>
     <button class="btn-reset" onclick="confirmReset()" title="Effacer pour nouvelle semaine" aria-label="Nouvelle semaine"><i class="fas fa-trash-alt"></i></button>
 </div>
@@ -74,6 +88,13 @@
             </div>
         </div>
     </div>
+
+    <button type="button" class="btn-install mb-2 hidden" id="btnInstall" onclick="installApp()">
+        <i class="fas fa-mobile-alt me-2"></i>Installer l'application « Feuille d'Heures »
+    </button>
+    <button type="button" class="btn-reminder mb-4" id="btnReminder" onclick="openReminder()">
+        <i class="fas fa-bell me-2"></i><span id="reminderLabel">Me rappeler chaque vendredi à 16h30</span>
+    </button>
 
     <form id="weekForm" onsubmit="return false"><div id="daysContainer"></div></form>
 
@@ -98,6 +119,37 @@
         <button type="button" class="btn-action btn-send" id="btnSubmit" onclick="sendEmail()">
             <i class="fas fa-paper-plane"></i> Envoyer
         </button>
+    </div>
+</div>
+
+<div class="modal fade" id="installModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title"><img src="icons/icon-192.png" alt="" width="28" height="28" class="me-2 rounded">Installer « Feuille d'Heures »</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body" id="installSteps"></div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="reminderModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">🔔 Rappel chaque semaine</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <p class="mb-3">Ajoute un rendez-vous permanent dans l'agenda de ton téléphone : <b id="reminderWhen"></b>, avec le lien direct vers cette page.</p>
+                <a id="btnGoogleCal" class="btn btn-outline-primary w-100 mb-2 py-3 text-start" target="_blank" rel="noopener" onclick="reminderDone()">
+                    <i class="fab fa-google me-2"></i><b>Android</b> · Google Agenda
+                    <span class="badge bg-primary ms-1 hidden" id="recoAndroid">conseillé</span>
+                    <div class="small text-muted">Ouvre Google Agenda : appuie ensuite sur « Enregistrer ».</div>
+                </a>
+                <button type="button" class="btn btn-outline-dark w-100 py-3 text-start" onclick="downloadICS(); reminderDone()">
+                    <i class="fab fa-apple me-2"></i><b>iPhone</b> · Samsung · Outlook
+                    <span class="badge bg-primary ms-1 hidden" id="recoIOS">conseillé</span>
+                    <div class="small text-muted">Télécharge le rendez-vous : ouvre-le puis appuie sur « Ajouter ».</div>
+                </button>
+                <p class="small text-muted mt-3 mb-0"><i class="fas fa-info-circle"></i> À faire une seule fois. Le rappel revient tous les vendredis tant que tu ne le supprimes pas de ton agenda.</p>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -147,6 +199,10 @@
     const ENTREPRISE_NOM = "Brasseur Misset";
     const ENTREPRISE_SOUS_TITRE = "Techniq Batir · Service Pro & Amiante";
     const COULEUR_EMAIL = "#0b3d91";
+    // Rappel hebdomadaire dans l'agenda du téléphone
+    const RAPPEL_JOUR = 5;          // 1 = lundi … 5 = vendredi
+    const RAPPEL_HEURE = "16:30";
+    const RAPPEL_DUREE_MIN = 15;
     // ============================================================
 
     emailjs.init(PUBLIC_KEY);
@@ -971,7 +1027,7 @@
 
   <!-- Pied -->
   <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:12px 24px;${font}${muted}text-align:center;">
-    Document généré automatiquement par l'application Fiche Semaine · Réf. ${esc(ref)}
+    Document généré automatiquement par l'application Feuille d'Heures · Réf. ${esc(ref)}
   </td></tr>
 
 </table>
@@ -1075,9 +1131,153 @@
         doc.save(`Releve_${safe(worker)}_${$('weekStart').value}.pdf`);
     }
 
+    // ---------- Rappel hebdomadaire (rendez-vous permanent dans l'agenda) ----------
+    const REMINDER_KEY = 'btp_rappel_ajoute'; // clé séparée : survit à « Nouvelle semaine »
+    const JOURS_FR = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+    const REMINDER_TITLE = 'Remplir ma fiche de semaine';
+    const pad2 = n => String(n).padStart(2, '0');
+    const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = () => /Android/.test(navigator.userAgent);
+
+    function appUrl() { return location.href.split('#')[0].split('?')[0]; }
+    function reminderWhenText() { return `chaque ${JOURS_FR[RAPPEL_JOUR]} à ${RAPPEL_HEURE.replace(':', 'h')}`; }
+    function nextReminderDate() {
+        const [h, m] = RAPPEL_HEURE.split(':').map(Number);
+        const d = new Date(); d.setHours(h, m, 0, 0);
+        let add = (RAPPEL_JOUR - d.getDay() + 7) % 7;
+        if (add === 0 && d < new Date()) add = 7;
+        d.setDate(d.getDate() + add);
+        return d;
+    }
+    function calStamp(d) { return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`; }
+    function reminderDetails() { return `C'est vendredi : pense à remplir et envoyer ta fiche de semaine.\nOuvrir la fiche : ${appUrl()}`; }
+
+    function googleCalendarUrl() {
+        const s = nextReminderDate(), e = new Date(s.getTime() + RAPPEL_DUREE_MIN * 60000);
+        const q = new URLSearchParams({
+            action: 'TEMPLATE', text: REMINDER_TITLE, dates: `${calStamp(s)}/${calStamp(e)}`, ctz: 'Europe/Paris',
+            recur: `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[RAPPEL_JOUR]}`, details: reminderDetails()
+        });
+        return 'https://calendar.google.com/calendar/render?' + q.toString();
+    }
+
+    function buildICS() {
+        const s = nextReminderDate(), e = new Date(s.getTime() + RAPPEL_DUREE_MIN * 60000);
+        const now = new Date();
+        const utc = `${now.getUTCFullYear()}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+        const txt = t => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+        const fold = line => { const out = []; while (line.length > 60) { out.push(line.slice(0, 60)); line = ' ' + line.slice(60); } out.push(line); return out.join('\r\n'); };
+        return [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Feuille d Heures//Rappel//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+            'BEGIN:VTIMEZONE', 'TZID:Europe/Paris',
+            'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+            'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+            'END:VTIMEZONE',
+            'BEGIN:VEVENT',
+            `UID:rappel-fiche-semaine-${BYDAY[RAPPEL_JOUR]}-${RAPPEL_HEURE.replace(':', '')}@fiche-semaine`,
+            `DTSTAMP:${utc}`,
+            `DTSTART;TZID=Europe/Paris:${calStamp(s)}`,
+            `DTEND;TZID=Europe/Paris:${calStamp(e)}`,
+            `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[RAPPEL_JOUR]}`,
+            `SUMMARY:${txt(REMINDER_TITLE)}`,
+            `DESCRIPTION:${txt(reminderDetails())}`,
+            `URL:${appUrl()}`,
+            'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0M', `DESCRIPTION:${txt(REMINDER_TITLE)}`, 'END:VALARM',
+            'END:VEVENT', 'END:VCALENDAR'
+        ].map(fold).join('\r\n') + '\r\n';
+    }
+
+    function downloadICS() {
+        const blob = new Blob([buildICS()], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        if (isIOS()) { location.href = url; } // Safari propose directement « Ajouter au calendrier »
+        else {
+            const a = document.createElement('a');
+            a.href = url; a.download = 'rappel-fiche-semaine.ics';
+            document.body.appendChild(a); a.click(); a.remove();
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    let reminderModal = null;
+    function openReminder() {
+        $('reminderWhen').textContent = reminderWhenText();
+        $('btnGoogleCal').href = googleCalendarUrl();
+        $('recoAndroid').classList.toggle('hidden', !isAndroid());
+        $('recoIOS').classList.toggle('hidden', !isIOS());
+        reminderModal = reminderModal || new bootstrap.Modal($('reminderModal'));
+        reminderModal.show();
+    }
+    function reminderDone() {
+        try { localStorage.setItem(REMINDER_KEY, new Date().toISOString()); } catch (e) { }
+        refreshReminderButton();
+        setTimeout(() => reminderModal && reminderModal.hide(), 800);
+    }
+    function refreshReminderButton() {
+        const done = !!localStorage.getItem(REMINDER_KEY);
+        $('btnReminder').classList.toggle('done', done);
+        $('reminderLabel').textContent = done
+            ? `Rappel ajouté (${reminderWhenText()}) · le refaire`
+            : `Me rappeler ${reminderWhenText()}`;
+    }
+
+    // ---------- Installation de l'application (PWA) ----------
+    let installPrompt = null, installModal = null;
+    const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+    function refreshInstallButton() {
+        const show = !isStandalone() && (installPrompt || isIOS() || isAndroid());
+        $('btnInstall').classList.toggle('hidden', !show);
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();          // on garde l'invitation pour notre propre bouton
+        installPrompt = e;
+        refreshInstallButton();
+    });
+    window.addEventListener('appinstalled', () => {
+        installPrompt = null;
+        refreshInstallButton();
+        alert("✅ « Feuille d'Heures » est installée ! Retrouvez-la sur l'écran d'accueil de votre téléphone.");
+    });
+
+    function step(n, html) { return `<div class="install-step"><div class="num">${n}</div><div>${html}</div></div>`; }
+
+    async function installApp() {
+        if (installPrompt) {                       // Android Chrome / Edge / Samsung, ordinateur
+            installPrompt.prompt();
+            const { outcome } = await installPrompt.userChoice;
+            if (outcome === 'accepted') installPrompt = null;
+            refreshInstallButton();
+            return;
+        }
+        let html;
+        if (isIOS()) {
+            html = step(1, 'Appuyez sur le bouton <b>Partager</b> <i class="fas fa-arrow-up-from-bracket"></i> en bas de Safari (en haut sur iPad).')
+                 + step(2, "Faites défiler et choisissez <b>« Sur l'écran d'accueil »</b> <i class=\"far fa-plus-square\"></i>.")
+                 + step(3, "Vérifiez le nom <b>Feuille d'Heures</b>, puis appuyez sur <b>Ajouter</b>.")
+                 + "<p class=\"small text-muted mb-0\"><i class=\"fas fa-info-circle\"></i> Sur iPhone, l'installation se fait depuis <b>Safari</b>.</p>";
+        } else {
+            html = step(1, 'Ouvrez le menu du navigateur <b><i class="fas fa-ellipsis-v"></i></b> (en haut à droite).')
+                 + step(2, "Choisissez <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b>.")
+                 + step(3, 'Confirmez avec <b>Installer</b>.')
+                 + '<p class="small text-muted mb-0"><i class="fas fa-info-circle"></i> Conseillé : utilisez <b>Chrome</b>.</p>';
+        }
+        $('installSteps').innerHTML = html;
+        installModal = installModal || new bootstrap.Modal($('installModal'));
+        installModal.show();
+    }
+
+    // Service worker : rend l'appli installable et utilisable sans réseau (https uniquement, ex. GitHub Pages)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker :', err));
+    }
+
     // ---------- Démarrage ----------
     loadData();
     refreshUI();
+    refreshReminderButton();
+    refreshInstallButton();
     requestAnimationFrame(() => resizeCanvas(true));
 </script>
 </body>
