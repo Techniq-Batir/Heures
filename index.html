@@ -30,6 +30,8 @@
         .day-warn { color: #dc3545; font-size: .85rem; font-weight: 600; margin-top: 8px; }
         .form-label { font-size: 0.85rem; color: #6c757d; font-weight: 600; margin-top: 10px; }
         .btn-map { background-color: #e9ecef; color: #495057; border: 1px dashed #ced4da; width: 100%; text-align: left; padding: 10px; border-radius: 8px; margin-top: 5px; }
+        .app-version { display: inline-block; margin-top: 6px; font-size: 11px; background: rgba(255,255,255,.18); color: #fff; border: none; padding: 3px 10px; border-radius: 10px; }
+        .update-banner { position: sticky; top: 0; z-index: 1100; background: #ffc107; color: #212529; text-align: center; padding: 10px; font-weight: 600; font-size: 14px; }
         .btn-install { width: 100%; background: linear-gradient(135deg, #0d6efd, #0b3d91); border: none; color: #fff; border-radius: 12px; padding: 13px; font-weight: 700; box-shadow: 0 3px 10px rgba(13,110,253,.3); }
         .install-step { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
         .install-step .num { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #0d6efd; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
@@ -67,7 +69,13 @@
 <div class="header-app text-center">
     <h3><i class="fas fa-file-contract me-2"></i>Feuille d'Heures</h3>
     <p class="m-0 opacity-75">Brasseur Misset - Techniq Batir - Service Pro & Amiante</p>
+    <button type="button" class="app-version" id="appVersion" onclick="manualUpdateCheck()" title="Appuyer pour vérifier les mises à jour"></button>
     <button class="btn-reset" onclick="confirmReset()" title="Effacer pour nouvelle semaine" aria-label="Nouvelle semaine"><i class="fas fa-trash-alt"></i></button>
+</div>
+
+<div class="update-banner hidden" id="updateBanner">
+    <i class="fas fa-sync-alt fa-spin me-2"></i><span id="updateText">Mise à jour de l'application…</span>
+    <button type="button" class="btn btn-sm btn-light ms-2 hidden" id="updateBtn" onclick="applyUpdate(window.__newVersion)">Mettre à jour</button>
 </div>
 
 <div class="container">
@@ -188,6 +196,10 @@
     // ============================================================
     // ⚙️ CONFIGURATION
     // ============================================================
+    // 👉 À CHANGER À CHAQUE MISE À JOUR (ex. 2026.12.04-2 pour une 2e mise à jour le même jour).
+    //    Les téléphones qui ont encore l'ancienne version se mettent alors à jour tout seuls.
+    const APP_VERSION = "2026.12.04-2";
+
     const SERVICE_ID = "service_jdvgnv3";
     const TEMPLATE_ID = "template_8uv2mtr";
     const PUBLIC_KEY = "ZCTS4BK1SuysN0mOD";
@@ -1027,7 +1039,7 @@
 
   <!-- Pied -->
   <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:12px 24px;${font}${muted}text-align:center;">
-    Document généré automatiquement par l'application Feuille d'Heures · Réf. ${esc(ref)}
+    Document généré automatiquement par l'application Feuille d'Heures v${esc(APP_VERSION)} · Réf. ${esc(ref)}
   </td></tr>
 
 </table>
@@ -1037,11 +1049,18 @@
     }
 
     // ---------- Envoi email ----------
-    function sendEmail() {
+    async function sendEmail() {
         const ok = checkBeforeSend();
         if (!ok) return;
         const { worker, wk } = ok;
         if (!navigator.onLine) { alert('Pas de connexion internet. Vos données sont sauvegardées, réessayez plus tard.'); return; }
+        // On n'envoie jamais depuis une ancienne version de l'application
+        const latest = await fetchLatestVersion();
+        if (latest && latest !== APP_VERSION) {
+            alert(`🔄 Une nouvelle version de l'application est disponible (v${latest}).\n\nLa page va se mettre à jour. Votre fiche et votre signature sont conservées : appuyez ensuite à nouveau sur « Envoyer ».`);
+            applyUpdate(latest);
+            return;
+        }
         if (!confirm(`Envoyer la fiche de ${worker} ?\nTotal : ${minutesToH(wk.total)}${wk.sup ? ` (+${minutesToH(wk.sup)} sup.)` : ''}`)) return;
 
         const btn = $('btnSubmit');
@@ -1059,7 +1078,8 @@
                 worker_email: cert.copyTo,
                 week_date: $('weekLabel').textContent || $('weekStart').value,
                 message_html: mail.html,
-                sign_date: signDate.toLocaleString('fr-FR')
+                sign_date: signDate.toLocaleString('fr-FR'),
+                app_version: APP_VERSION
             });
         })
         .then(() => {
@@ -1128,6 +1148,8 @@
             doc.addImage(signatureCompact(600), 'JPEG', 283 - sw - 6, y + 4, sw, Math.min(sh, 44));
         }
         const safe = (s) => s.replace(/[^\w\-]+/g, '_');
+        doc.setFontSize(7); doc.setTextColor(150);
+        doc.text(`Feuille d'Heures v${APP_VERSION}`, 14, pageH - 6);
         doc.save(`Releve_${safe(worker)}_${$('weekStart').value}.pdf`);
     }
 
@@ -1270,14 +1292,87 @@
 
     // Service worker : rend l'appli installable et utilisable sans réseau (https uniquement, ex. GitHub Pages)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-        navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker :', err));
+        const hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+            .then(reg => { window.__swReg = reg; return reg.update(); })
+            .catch(err => console.warn('Service worker :', err));
+        // Quand un nouveau service worker prend la main (nouvelle version publiée), on recharge une fois
+        let reloadedBySW = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!hadController || reloadedBySW) return;
+            reloadedBySW = true;
+            saveData();
+            location.reload();
+        });
     }
+
+    // ---------- Mise à jour automatique ----------
+    // On relit la page publiée (sans cache) et on compare son APP_VERSION avec celle chargée.
+    async function fetchLatestVersion() {
+        try {
+            const r = await fetch(location.pathname + '?check=' + Date.now(), { cache: 'no-store' });
+            if (!r.ok) return null;
+            const m = (await r.text()).match(/const APP_VERSION = "([^"]+)"/);
+            return m ? m[1] : null;
+        } catch (e) { return null; } // hors réseau : on garde la version actuelle
+    }
+
+    function applyUpdate(version) {
+        saveData(); // la fiche en cours est conservée
+        const tries = Number(sessionStorage.getItem('fh_update_tries') || 0);
+        if (tries >= 2) { // évite une boucle si le serveur n'a pas encore propagé la nouvelle version
+            $('updateText').textContent = `Nouvelle version v${version} disponible`;
+            $('updateBtn').classList.remove('hidden');
+            $('updateBanner').classList.remove('hidden');
+            window.__newVersion = version;
+            sessionStorage.setItem('fh_update_tries', '0');
+            return;
+        }
+        sessionStorage.setItem('fh_update_tries', String(tries + 1));
+        $('updateText').textContent = `Mise à jour vers la version ${version}…`;
+        $('updateBanner').classList.remove('hidden');
+        // URL différente = contourne tous les caches (navigateur, GitHub, service worker)
+        location.replace(location.pathname + '?v=' + encodeURIComponent(version));
+    }
+
+    let lastCheck = 0;
+    async function checkForUpdate() {
+        if (Date.now() - lastCheck < 15000) return null; // pas plus d'une vérification toutes les 15 s
+        lastCheck = Date.now();
+        if (window.__swReg) window.__swReg.update().catch(() => { }); // l'appli installée vérifie aussi son service worker
+        const latest = await fetchLatestVersion();
+        if (latest && latest !== APP_VERSION) applyUpdate(latest);
+        else sessionStorage.removeItem('fh_update_tries');
+        return latest;
+    }
+
+    // Appui sur « Version … » en haut : vérification immédiate, avec un retour visible
+    async function manualUpdateCheck() {
+        const badge = $('appVersion');
+        badge.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Vérification…';
+        lastCheck = 0;
+        const latest = await checkForUpdate();
+        if (latest === APP_VERSION) badge.innerHTML = `Version ${APP_VERSION} <i class="fas fa-check"></i> à jour`;
+        else if (!latest) badge.innerHTML = `Version ${APP_VERSION} · pas de réseau`;
+        setTimeout(() => { badge.textContent = 'Version ' + APP_VERSION; }, 3000);
+    }
+
+    // Vérifie au démarrage, et à chaque retour sur l'appli. Une appli installée n'est souvent pas
+    // rechargée : elle est simplement « réveillée », d'où les événements pageshow / visibilitychange.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+    window.addEventListener('pageshow', () => checkForUpdate());
+    window.addEventListener('focus', checkForUpdate);
+    window.addEventListener('online', checkForUpdate);
+    setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 5 * 60000); // et toutes les 5 min
 
     // ---------- Démarrage ----------
     loadData();
     refreshUI();
     refreshReminderButton();
     refreshInstallButton();
+    $('appVersion').textContent = 'Version ' + APP_VERSION;
+    if (location.search) history.replaceState(null, '', location.pathname); // nettoie « ?v=… » de l'adresse
+    checkForUpdate();
     requestAnimationFrame(() => resizeCanvas(true));
 </script>
 </body>
