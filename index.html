@@ -19,7 +19,9 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
         body { background-color: #f0f2f5; font-family: 'Segoe UI', sans-serif; padding-bottom: 175px; }
-        .header-app { background: linear-gradient(135deg, #0d6efd, #0a58ca); color: white; padding: 20px; border-radius: 0 0 20px 20px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; }
+        .header-app { background: linear-gradient(135deg, #0d6efd, #0a58ca); color: #fff; padding: 12px 14px; padding-top: calc(12px + env(safe-area-inset-top)); margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: flex; align-items: center; gap: 10px; }
+        .header-logo { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 9px; background: #fff; color: #0d6efd; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+        .header-title { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .card-day { border: none; border-radius: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 15px; overflow: hidden; background: white; }
         .card-header { background: white; border-bottom: 1px solid #f0f0f0; padding: 15px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
         .card-header:not(.collapsed) { background: #e7f1ff; color: #0d6efd; font-weight: bold; }
@@ -30,7 +32,7 @@
         .day-warn { color: #dc3545; font-size: .85rem; font-weight: 600; margin-top: 8px; }
         .form-label { font-size: 0.85rem; color: #6c757d; font-weight: 600; margin-top: 10px; }
         .btn-map { background-color: #e9ecef; color: #495057; border: 1px dashed #ced4da; width: 100%; text-align: left; padding: 10px; border-radius: 8px; margin-top: 5px; }
-        .app-version { display: inline-block; margin-top: 6px; font-size: 11px; background: rgba(255,255,255,.18); color: #fff; border: none; padding: 3px 10px; border-radius: 10px; }
+        .app-version { flex: 0 0 auto; font-size: 11px; background: rgba(255,255,255,.2); color: #fff; border: none; padding: 4px 9px; border-radius: 10px; white-space: nowrap; cursor: pointer; }
         .update-banner { position: sticky; top: 0; z-index: 1100; background: #ffc107; color: #212529; text-align: center; padding: 10px; font-weight: 600; font-size: 14px; }
         .btn-install { width: 100%; background: linear-gradient(135deg, #0d6efd, #0b3d91); border: none; color: #fff; border-radius: 12px; padding: 13px; font-weight: 700; box-shadow: 0 3px 10px rgba(13,110,253,.3); }
         .install-step { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
@@ -60,15 +62,15 @@
         .search-item:hover, .search-item.active { background-color: #e7f1ff; }
         .search-item small { color: #6c757d; display: block; }
         .search-item mark { padding: 0; background: #fff3a0; }
-        .btn-reset { position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 12px; border-radius: 8px; cursor: pointer; transition: 0.3s; }
+        .btn-reset { flex: 0 0 34px; width: 34px; height: 34px; background: rgba(255,255,255,.2); border: none; color: #fff; border-radius: 8px; cursor: pointer; transition: 0.3s; display: flex; align-items: center; justify-content: center; }
         .btn-reset:hover { background: rgba(255,0,0,0.6); }
     </style>
 </head>
 <body>
 
-<div class="header-app text-center">
-    <h3><i class="fas fa-file-contract me-2"></i>Feuille d'Heures</h3>
-    <p class="m-0 opacity-75">Brasseur Misset - Techniq Batir - Service Pro & Amiante</p>
+<div class="header-app">
+    <div class="header-logo" aria-hidden="true"><i class="far fa-clock"></i></div>
+    <h1 class="header-title">Feuille d'Heures</h1>
     <button type="button" class="app-version" id="appVersion" onclick="manualUpdateCheck()" title="Appuyer pour vérifier les mises à jour"></button>
     <button class="btn-reset" onclick="confirmReset()" title="Effacer pour nouvelle semaine" aria-label="Nouvelle semaine"><i class="fas fa-trash-alt"></i></button>
 </div>
@@ -198,7 +200,7 @@
     // ============================================================
     // 👉 À CHANGER À CHAQUE MISE À JOUR (ex. 2026.12.04-2 pour une 2e mise à jour le même jour).
     //    Les téléphones qui ont encore l'ancienne version se mettent alors à jour tout seuls.
-    const APP_VERSION = "2026.12.04-2";
+    const APP_VERSION = "2026.12.04-4";
 
     const SERVICE_ID = "service_jdvgnv3";
     const TEMPLATE_ID = "template_8uv2mtr";
@@ -1349,12 +1351,12 @@
     // Appui sur « Version … » en haut : vérification immédiate, avec un retour visible
     async function manualUpdateCheck() {
         const badge = $('appVersion');
-        badge.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> Vérification…';
+        badge.innerHTML = '<i class="fas fa-sync-alt fa-spin"></i> …';
         lastCheck = 0;
         const latest = await checkForUpdate();
-        if (latest === APP_VERSION) badge.innerHTML = `Version ${APP_VERSION} <i class="fas fa-check"></i> à jour`;
-        else if (!latest) badge.innerHTML = `Version ${APP_VERSION} · pas de réseau`;
-        setTimeout(() => { badge.textContent = 'Version ' + APP_VERSION; }, 3000);
+        if (latest === APP_VERSION) badge.innerHTML = '<i class="fas fa-check"></i> à jour';
+        else if (!latest) badge.innerHTML = '<i class="fas fa-wifi"></i> hors ligne';
+        setTimeout(() => { badge.textContent = 'v' + APP_VERSION; }, 3000);
     }
 
     // Vérifie au démarrage, et à chaque retour sur l'appli. Une appli installée n'est souvent pas
@@ -1370,7 +1372,7 @@
     refreshUI();
     refreshReminderButton();
     refreshInstallButton();
-    $('appVersion').textContent = 'Version ' + APP_VERSION;
+    $('appVersion').textContent = 'v' + APP_VERSION;
     if (location.search) history.replaceState(null, '', location.pathname); // nettoie « ?v=… » de l'adresse
     checkForUpdate();
     requestAnimationFrame(() => resizeCanvas(true));
