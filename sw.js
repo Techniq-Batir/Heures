@@ -5,12 +5,12 @@
 // le téléphone charge TOUJOURS la dernière version publiée sur GitHub.
 // La copie locale ne sert que lorsqu'il n'y a pas de réseau.
 
-const CACHE = 'feuille-heures-v2';
+const CACHE = 'feuille-heures-v3';
 const PAGE = './index.html';
 const CORE = [PAGE, './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
-// Jamais en cache : envoi d'email, recherche d'adresses, fonds de carte, agenda
-const NO_CACHE = ['emailjs.com', 'geopf.fr', 'nominatim.openstreetmap.org', 'tile.openstreetmap.org', 'calendar.google.com'];
+// Jamais en cache : envoi d'email, recherche d'adresses, fonds de carte, agenda, Google Sheets
+const NO_CACHE = ['emailjs.com', 'geopf.fr', 'nominatim.openstreetmap.org', 'tile.openstreetmap.org', 'calendar.google.com', 'script.google.com', 'script.googleusercontent.com'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -34,6 +34,7 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(req.url);
     if (NO_CACHE.some((h) => url.hostname.endsWith(h))) return;
     if (url.searchParams.has('check')) return; // vérification de version : directement au serveur
+    if (url.searchParams.has('callback')) return; // lecture du suivi des chantiers : jamais en cache
 
     // La page elle-même : toujours depuis le serveur, sans cache ; copie locale seulement hors réseau
     if (req.mode === 'navigate') {

@@ -200,7 +200,7 @@
     // ============================================================
     // 👉 À CHANGER À CHAQUE MISE À JOUR (ex. 2026.12.04-2 pour une 2e mise à jour le même jour).
     //    Les téléphones qui ont encore l'ancienne version se mettent alors à jour tout seuls.
-    const APP_VERSION = "2026.12.04-4";
+    const APP_VERSION = "2026.12.11-2";
 
     const SERVICE_ID = "service_jdvgnv3";
     const TEMPLATE_ID = "template_8uv2mtr";
@@ -217,6 +217,9 @@
     const RAPPEL_JOUR = 5;          // 1 = lundi … 5 = vendredi
     const RAPPEL_HEURE = "16:30";
     const RAPPEL_DUREE_MIN = 15;
+    // Suivi des chantiers : adresse de l'appli Google Sheets (laisser "" pour désactiver)
+    const SHEET_URL = "https://script.google.com/macros/s/AKfycbySiO5quGu26SCrtvY3qkHcNuqOlUm-fCMr6KTzurxKUfdVXt7q4m05lFTzuGt7xxmd/exec";
+    const SHEET_KEY = "tZtaLJS8lMFATthZ";   // identique à CLE_ENVOI dans le script Google
     // ============================================================
 
     emailjs.init(PUBLIC_KEY);
@@ -1051,6 +1054,60 @@
     }
 
     // ---------- Envoi email ----------
+    // ---------- Suivi des chantiers : copie des heures dans Google Sheets ----------
+    function sheetPayload(worker, wk, cert, signDate) {
+        return {
+            cle: SHEET_KEY,
+            ref: cert.ref,
+            semaine: $('weekStart').value,
+            ouvrier: worker,
+            envoye_le: signDate.toLocaleString('fr-FR'),
+            empreinte: cert.hash || '',
+            version: APP_VERSION,
+            jours: wk.list.map((d, i) => ({
+                date: toISO(dayDate(i)), jour: d.name,
+                absent: d.absent, motif: d.absent ? d.reason : '',
+                chantier: d.absent ? '' : d.chantier, adresse: d.absent ? '' : d.addr, zone: d.absent ? '' : d.zone,
+                lat: d.absent ? '' : d.lat, lng: d.absent ? '' : d.lng,
+                debut: d.absent ? '' : d.start, fin: d.absent ? '' : d.end,
+                pause_debut: d.absent ? '' : d.ls, pause_fin: d.absent ? '' : d.le,
+                minutes: d.minutes, repas: d.worked ? d.meal : '', conducteur: d.worked ? d.driver : ''
+            }))
+        };
+    }
+
+    // Envoi « silencieux » : ne bloque jamais l'envoi du mail, même si Google ne répond pas.
+    // En cas d'échec, la fiche est gardée sur le téléphone et renvoyée à la prochaine ouverture.
+    const SHEET_QUEUE_KEY = 'fh_sheet_attente';
+    function postSheet(payload) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);
+        return fetch(SHEET_URL, {
+            method: 'POST', mode: 'no-cors', signal: ctrl.signal,
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+        }).then(() => true, () => false).finally(() => clearTimeout(timer));
+    }
+    function sheetQueue() { try { return JSON.parse(localStorage.getItem(SHEET_QUEUE_KEY)) || []; } catch (e) { return []; } }
+    function setSheetQueue(q) { q.length ? localStorage.setItem(SHEET_QUEUE_KEY, JSON.stringify(q)) : localStorage.removeItem(SHEET_QUEUE_KEY); }
+    async function sendToSheet(payload) {
+        if (!SHEET_URL) return false;
+        const ok = await postSheet(payload);
+        if (!ok) setSheetQueue(sheetQueue().filter(p => p.ref !== payload.ref).concat(payload));
+        return ok;
+    }
+    let sheetRetrying = false;
+    async function retrySheetQueue() {
+        if (!SHEET_URL || sheetRetrying || !navigator.onLine) return;
+        const q = sheetQueue();
+        if (!q.length) return;
+        sheetRetrying = true;
+        const reste = [];
+        for (const p of q) if (!(await postSheet(p))) reste.push(p);
+        setSheetQueue(reste);
+        sheetRetrying = false;
+    }
+
     async function sendEmail() {
         const ok = checkBeforeSend();
         if (!ok) return;
@@ -1071,6 +1128,7 @@
         const signDate = new Date();
         buildCertificate(worker, wk).then(cert => {
             const mail = buildEmail(worker, wk, signDate, cert);
+            sendToSheet(sheetPayload(worker, wk, cert, signDate));
             // Modèle EmailJS : Objet = {{email_subject}} / Contenu = {{{message_html}}} / Cc = {{worker_email}}
             return emailjs.send(SERVICE_ID, TEMPLATE_ID, {
                 email_subject: mail.subject,
@@ -1365,6 +1423,7 @@
     window.addEventListener('pageshow', () => checkForUpdate());
     window.addEventListener('focus', checkForUpdate);
     window.addEventListener('online', checkForUpdate);
+    window.addEventListener('online', retrySheetQueue);
     setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 5 * 60000); // et toutes les 5 min
 
     // ---------- Démarrage ----------
@@ -1375,6 +1434,7 @@
     $('appVersion').textContent = 'v' + APP_VERSION;
     if (location.search) history.replaceState(null, '', location.pathname); // nettoie « ?v=… » de l'adresse
     checkForUpdate();
+    retrySheetQueue();
     requestAnimationFrame(() => resizeCanvas(true));
 </script>
 </body>
